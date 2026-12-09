@@ -34,3 +34,7 @@ area; if you need a contract change, stop and report `--state blocked` with the 
 Rust builds go to `%LOCALAPPDATA%\ghostpilot-target` (see `src-tauri/.cargo/config.toml`), not `src-tauri/target`:
 the repo lives in OneDrive and the target dir is several GB. The NSIS installer ends up in
 `%LOCALAPPDATA%\ghostpilot-target\release\bundle\nsis\`.
+
+## Branches
+- `main`: stable branch. Only merge `dev` into it once something is tested and working. Never commit to it directly.
+- `dev`: all day-to-day work and testing. Commit and push here.
