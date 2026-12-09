@@ -7,3 +7,4 @@ src-tauri/gen/
 next-env.d.ts
 ops/status/
 .env*
+AGENTS.md

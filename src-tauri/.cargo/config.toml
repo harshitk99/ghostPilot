@@ -1,0 +1,3 @@
+# Keep Rust build output out of OneDrive (it was syncing ~8 GB of artifacts and filled the disk).
+[build]
+target-dir = "C:/Users/harsh/AppData/Local/ghostpilot-target"

@@ -1,7 +1,7 @@
 // Typed wrappers around Tauri invoke / listen / Channel (tech doc §9).
 // The only place in src/ (besides src/lib/tauri-*.ts adapters) that imports @tauri-apps/api.
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
   Commands,
   type AudioDevices,
@@ -38,9 +38,17 @@ export const native = {
   windowSetFocusable: (enabled: boolean) => invoke<void>(Commands.windowSetFocusable, { enabled }),
   stealthStatus: () => invoke<StealthStatus>(Commands.stealthStatus),
 
-  secretSet: (provider: SecretProvider, value: string) => invoke<void>(Commands.secretSet, { provider, value }),
+  /** emits `secrets:changed` so every window's LLM router drops its cached keys */
+  secretSet: async (provider: SecretProvider, value: string) => {
+    await invoke<void>(Commands.secretSet, { provider, value });
+    await emit('secrets:changed', { provider });
+  },
   secretGet: (provider: SecretProvider) => invoke<string | null>(Commands.secretGet, { provider }),
-  secretDelete: (provider: SecretProvider) => invoke<void>(Commands.secretDelete, { provider }),
+  secretDelete: async (provider: SecretProvider) => {
+    await invoke<void>(Commands.secretDelete, { provider });
+    await emit('secrets:changed', { provider });
+  },
+  secretExists: (provider: SecretProvider) => invoke<boolean>(Commands.secretExists, { provider }),
 
   on<K extends NativeEventName>(event: K, fn: (payload: NativeEvents[K]) => void): Promise<UnlistenFn> {
     return listen<NativeEvents[K]>(event, (e) => fn(e.payload));

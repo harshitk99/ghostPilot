@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
     environment: 'node',
+    // pdf.js parsing can exceed 5 s when the whole suite runs in parallel
+    testTimeout: 20_000,
   },
 });

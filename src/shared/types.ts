@@ -9,6 +9,8 @@ export interface SttSegment {
   speaker: Speaker;
   text: string;
   isFinal: boolean;
+  /** provider endpointing fired (Deepgram speech_final): the speaker paused; closes the turn (DECISIONS X1) */
+  speechFinal?: boolean;
   /** ms since session start */
   startMs: number;
   endMs: number;

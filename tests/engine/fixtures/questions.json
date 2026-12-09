@@ -1,0 +1,602 @@
+[
+ {
+  "text": "Can you tell me the ETA for the payment gateway fix?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What's the status on the Jira ticket for the login bug?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "I wanted to check if the build for the client demo is ready.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How are we planning to handle the data migration this weekend?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "When is the UAT sign-off expected from the client side?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Could you walk me through the new onboarding flow once?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Any update on the vendor contract renewal?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Who is owning the release notes for this sprint?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Which environment are we deploying to tomorrow, staging or prod?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Is the API documentation shared with the partner team?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Are we still on track for the Friday go-live?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Do we have the budget approval for the extra licenses?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Does the new pricing apply to existing customers also?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Did QA finish the regression testing on the mobile app?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Should we push the release to next week given the open bugs?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Why did the nightly job fail again yesterday?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Where are we keeping the updated test cases?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Tell me a bit about how the caching layer works.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "So what is the plan for the Q3 hiring?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Harsh, what's the timeline for the dashboard revamp?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Okay so how many tickets are still open in the backlog?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Can you share the deck with the leadership team by EOD?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What are the main risks you see with this approach?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How much will it cost us to move to the bigger instance?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Would it be possible to get the report by Monday morning?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Will the client be joining the call on Thursday?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What exactly is blocking the deployment right now?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Is there any dependency on the infra team for this?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How long will the database upgrade take?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Can we get a quick summary of yesterday's incident?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "I was wondering if we could extend the trial for this customer.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Please let me know the revised estimate for the integration.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Could you explain why the latency went up after the release?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What's the current churn number for the enterprise segment?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "And how are you measuring the success of this campaign?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Do you have the numbers for last month's active users?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Walk me through the root cause analysis for the outage.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "So the migration is done or still pending from our side?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What's the plan if the vendor misses the deadline again?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Is it fine if we take this offline and close it tomorrow?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How is the new joiner doing with the codebase?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Can you tell me who approved this change in production?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What is the expected impact on the conversion rate?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Are the SSL certificates renewed for all the subdomains?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Any update on the security audit findings from last week?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "When can we expect the first draft of the proposal?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How do we handle refunds for the cancelled orders?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "I wanted to know what the plan is for the holiday support rota.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Could you confirm the headcount for the offsite next month?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Why are we seeing so many duplicate entries in the CRM?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "The sprint review got moved to Thursday. Who is presenting the demo this time?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "We closed the deal last week. What are the next steps for onboarding?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Can you quickly check if the hotfix went out to all regions?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Just wanted to check whether the invoices were sent to finance.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Tell me how you arrived at the forecast numbers.",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Do you think we need another round of testing before launch?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "How's the integration with the payment partner coming along?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Is the feature flag turned on for all the beta users?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "What would you recommend for the database choice here?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Did you get a chance to review the pull request I sent?",
+  "isQuestion": true,
+  "asr": false
+ },
+ {
+  "text": "Right?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "You know?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Okay?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Makes sense?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "We are going live on Friday, right?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The client already signed the SOW, you know?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "So we'll take the staging build tomorrow, okay?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Then the dashboard will pick it up automatically, makes sense?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Yeah, that's fine.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Okay, sounds good.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Got it, thanks.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Sure, will do.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Yes yes, correct.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Hmm, okay.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I'll send the report by end of day.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "We fixed the login bug in the last sprint.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The deployment went smoothly yesterday, no major issues.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Our team has already completed the API integration.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I think we should prioritise the performance work first.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The client is happy with the demo, they want to expand the scope.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "So basically the vendor delayed the shipment by two weeks.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Let me share my screen and show you the numbers.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I'll take this offline with the infra team and update the thread.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "We need to hire two more backend engineers this quarter.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The budget was approved by finance this morning.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Last week we onboarded three new enterprise customers.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Actually the latency issue was because of the cache misconfiguration.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I'm not fully convinced this is the right approach, honestly.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Let's move on to the next item on the agenda.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Okay team, thanks everyone for joining today.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "What we did was move the cron jobs to the new cluster.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "How we handled it last time was by rolling back the release.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The QA team will start regression testing from Monday.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "We are expecting the go-live sign-off by Thursday evening.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "That's a good point, we should note it in the minutes.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "The numbers look much better than last quarter, na?",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I already told them about the delay, right.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "So this is the architecture we finalised with the client.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "I'll explain the changes in the next slide.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "Everything is on track from my side, no blockers.",
+  "isQuestion": false,
+  "asr": false
+ },
+ {
+  "text": "so what about the timeline for the migration",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "can you uh send that over after the call",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "what's the status on the vendor invoice",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "and how are we tracking against the sprint goal",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "is the staging environment up now",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "uh do we have sign off from legal yet",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "i wanted to check if the hotfix is deployed",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "tell me what happened with the build yesterday",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "so when do you think we can close this",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "any update on the hiring for the data team",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "could you just share the link in the chat",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "okay and who is taking the demo on friday",
+  "isQuestion": true,
+  "asr": true
+ },
+ {
+  "text": "we already pushed the fix to production",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "yeah so i will sync with the team and update",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "the client is fine with the new dates",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "okay okay got it",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "we are good to go right",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "so basically the api is returning a five hundred",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "let me just pull up the dashboard",
+  "isQuestion": false,
+  "asr": true
+ },
+ {
+  "text": "i think that should be fine for now",
+  "isQuestion": false,
+  "asr": true
+ }
+]

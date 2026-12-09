@@ -29,3 +29,8 @@ Windows only (10 build 19041+ / 11). Rust toolchain `stable-x86_64-pc-windows-ms
 Each agent reports progress with `node ops/status.mjs <agent-id> --state working --task "..." --progress N --log "..."`
 (see the header of `ops/status.mjs` for all flags). Report at least at every step change. Only edit files in your own
 area; if you need a contract change, stop and report `--state blocked` with the reason.
+
+## Build output
+Rust builds go to `%LOCALAPPDATA%\ghostpilot-target` (see `src-tauri/.cargo/config.toml`), not `src-tauri/target`:
+the repo lives in OneDrive and the target dir is several GB. The NSIS installer ends up in
+`%LOCALAPPDATA%\ghostpilot-target\release\bundle\nsis\`.

@@ -2,8 +2,23 @@
 
 :root {
   color-scheme: dark;
+  font-family:
+    'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
 }
 html,
 body {
   background: transparent;
+}
+body {
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Thin, quiet scrollbars inside the overlay and settings windows. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+::selection {
+  background: rgb(56 189 248 / 0.35);
 }

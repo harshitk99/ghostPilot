@@ -60,6 +60,8 @@ export const Commands = {
   secretSet: 'secret_set',
   secretGet: 'secret_get',
   secretDelete: 'secret_delete',
+  /** presence check only: never sends the key into the webview */
+  secretExists: 'secret_exists',
   ping: 'ping',
   channelTest: 'channel_test',
 } as const;

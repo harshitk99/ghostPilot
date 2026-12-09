@@ -1,4 +1,6 @@
-// Placeholder overlay route; the ui builder replaces this.
+import { Overlay } from '@/components/overlay/overlay';
+
+/** Overlay route `/` (420x640 transparent, always-on-top, content-protected window). */
 export default function OverlayPage() {
-  return <main className="p-4 text-sm">GhostPilot overlay</main>;
+  return <Overlay />;
 }

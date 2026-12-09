@@ -54,6 +54,9 @@ export interface SttOptions {
 /* ---------- Turns (engine-stt) ---------- */
 export interface TurnManagerEvents extends Record<string, unknown> {
   partial: { speaker: Speaker; text: string };
+  /** provider endpointing (speech_final): the speaker paused but the turn stays open until UtteranceEnd.
+   *  `text` = the open turn's text so far. Used to start question detection + speculative answers early (X1). */
+  endpoint: { speaker: Speaker; text: string; atMs: number };
   turnClosed: Turn;
   /** a B turn closed within 60 s of an A question -> feedback */
   qaPair: QaPair;
