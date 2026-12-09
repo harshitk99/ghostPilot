@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+src-tauri/target/
+src-tauri/gen/
+*.tsbuildinfo
+next-env.d.ts
+ops/status/
+.env*

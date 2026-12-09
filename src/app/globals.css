@@ -1,0 +1,9 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: dark;
+}
+html,
+body {
+  background: transparent;
+}

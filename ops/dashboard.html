@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>GhostPilot · Agent Board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --bg: #0d0f14; --panel: #151922; --panel2: #1b2030; --line: #262c3b; --text: #e6e9f0; --mute: #8a93a8;
+    --blue: #5b9dff; --green: #3ecf8e; --amber: #f5b544; --red: #ff6b6b; --violet: #a78bfa; --grey: #5b6478;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 28px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  h1 span { color: var(--mute); font-weight: 400; }
+  .overall { flex: 1; min-width: 260px; }
+  .overall .bar { height: 8px; }
+  .counts { display: flex; gap: 14px; color: var(--mute); font-size: 13px; }
+  .counts b { color: var(--text); }
+  main { display: grid; grid-template-columns: 1fr 340px; gap: 20px; padding: 20px 28px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .section-title { color: var(--mute); text-transform: uppercase; font-size: 11px; letter-spacing: 1.2px; margin: 4px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card.root { border-color: #3a3170; background: linear-gradient(180deg, #1a1730, var(--panel)); }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--panel2); color: var(--blue); flex: none; }
+  .reviewer .avatar { color: var(--violet); }
+  .root .avatar { color: var(--amber); }
+  .name { font-weight: 600; }
+  .area { color: var(--mute); font-size: 12px; }
+  .pill { margin-left: auto; font-size: 11px; padding: 3px 9px; border-radius: 99px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; white-space: nowrap; }
+  .s-queued { background: #232838; color: var(--grey); }
+  .s-working { background: #17284a; color: var(--blue); }
+  .s-review { background: #2a2147; color: var(--violet); }
+  .s-changes { background: #3a2c12; color: var(--amber); }
+  .s-done { background: #12352a; color: var(--green); }
+  .s-blocked { background: #3d1a1d; color: var(--red); }
+  .s-working::before { content: "● "; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .task { color: var(--text); font-size: 13px; min-height: 18px; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 99px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--blue); border-radius: 99px; transition: width .6s ease; }
+  .done .bar > i { background: var(--green); }
+  .meta { display: flex; justify-content: space-between; color: var(--mute); font-size: 12px; }
+  ul.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+  ul.steps li { color: var(--mute); }
+  ul.steps li::before { content: "○ "; }
+  ul.steps li.ok { color: var(--text); }
+  ul.steps li.ok::before { content: "✓ "; color: var(--green); }
+  .log { font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--mute); background: #10131b; border-radius: 6px; padding: 8px 10px; max-height: 96px; overflow: auto; }
+  .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .review { font-size: 12.5px; border-left: 3px solid var(--violet); padding: 4px 0 4px 10px; color: var(--mute); }
+  .review b.pass { color: var(--green); } .review b.changes { color: var(--amber); } .review b.fail { color: var(--red); }
+  details summary { cursor: pointer; color: var(--mute); font-size: 12px; }
+  details .files { font: 11.5px ui-monospace, Consolas, monospace; color: var(--mute); margin-top: 6px; display: grid; gap: 2px; }
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; align-self: start; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+  .feed div { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .feed .who { color: var(--blue); font-weight: 600; } .feed .t { color: var(--grey); font-size: 11px; }
+  .empty { color: var(--mute); padding: 30px; text-align: center; }
+  .stale { color: var(--red); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GhostPilot <span>· agent board</span></h1>
+  <div class="overall">
+    <div class="meta"><span>Overall progress (builders)</span><span id="overallPct">0%</span></div>
+    <div class="bar"><i id="overallBar" style="width:0%"></i></div>
+  </div>
+  <div class="counts" id="counts"></div>
+  <div class="stale" id="stale"></div>
+</header>
+<main>
+  <div>
+    <div class="section-title">Coordinator</div>
+    <div class="grid" id="root"></div>
+    <div class="section-title">Builders</div>
+    <div class="grid" id="builders"></div>
+    <div class="section-title">Reviewers</div>
+    <div class="grid" id="reviewers"></div>
+  </div>
+  <aside>
+    <div class="section-title">Activity</div>
+    <div class="feed" id="feed"></div>
+  </aside>
+</main>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = (iso) => { const s = Math.round((Date.now() - new Date(iso)) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
+const initials = (n) => n.split(/[\s-]+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+
+function card(a) {
+  const steps = (a.steps || []).map((s) => `<li class="${s.done ? 'ok' : ''}">${esc(s.label)}</li>`).join('');
+  const log = (a.log || []).slice(-5).reverse().map((l) => `<div title="${esc(l.msg)}">${esc(new Date(l.t).toLocaleTimeString())} ${esc(l.msg)}</div>`).join('');
+  const rv = a.review ? `<div class="review">${a.role === 'reviewer' ? 'Verdict' : 'Review'}: <b class="${esc(a.review.verdict)}">${esc(a.review.verdict || '…')}</b>${a.review.notes ? ' — ' + esc(a.review.notes) : ''}</div>` : '';
+  const files = (a.files || []).length ? `<details><summary>${a.files.length} files</summary><div class="files">${a.files.map((f) => `<span>${esc(f)}</span>`).join('')}</div></details>` : '';
+  return `<div class="card ${a.role} ${a.state === 'done' ? 'done' : ''}">
+    <div class="top"><div class="avatar">${esc(initials(a.name))}</div>
+      <div><div class="name">${esc(a.name)}</div><div class="area">${esc(a.area || '')}${a.reviews ? ' · reviewing ' + esc(a.reviews) : ''}</div></div>
+      <span class="pill s-${esc(a.state)}">${esc(a.state)}</span></div>
+    <div class="task">${esc(a.task)}</div>
+    <div class="bar"><i style="width:${a.progress || 0}%"></i></div>
+    <div class="meta"><span>${a.progress || 0}%</span><span>${a.updated ? 'updated ' + ago(a.updated) : ''}</span></div>
+    ${steps ? `<ul class="steps">${steps}</ul>` : ''}
+    ${rv}
+    ${log ? `<div class="log">${log}</div>` : ''}
+    ${files}
+  </div>`;
+}
+
+async function tick() {
+  try {
+    const { agents } = await (await fetch('/api/status', { cache: 'no-store' })).json();
+    document.getElementById('stale').textContent = '';
+    const by = (r) => agents.filter((a) => a.role === r).sort((x, y) => x.name.localeCompare(y.name));
+    const fill = (id, list) => (document.getElementById(id).innerHTML = list.length ? list.map(card).join('') : '<div class="empty">none yet</div>');
+    fill('root', by('root')); fill('builders', by('builder')); fill('reviewers', by('reviewer'));
+    const b = by('builder');
+    const pct = b.length ? Math.round(b.reduce((s, a) => s + (a.progress || 0), 0) / b.length) : 0;
+    document.getElementById('overallPct').textContent = pct + '%';
+    document.getElementById('overallBar').style.width = pct + '%';
+    const c = {}; agents.forEach((a) => (c[a.state] = (c[a.state] || 0) + 1));
+    document.getElementById('counts').innerHTML = ['working', 'review', 'changes', 'done', 'blocked'].map((k) => `<span><b>${c[k] || 0}</b> ${k}</span>`).join('');
+    const feed = agents.flatMap((a) => (a.log || []).map((l) => ({ ...l, who: a.name }))).sort((x, y) => y.t.localeCompare(x.t)).slice(0, 60);
+    document.getElementById('feed').innerHTML = feed.map((f) => `<div><span class="who">${esc(f.who)}</span> ${esc(f.msg)}<div class="t">${ago(f.t)}</div></div>`).join('') || '<div class="empty">no activity yet</div>';
+  } catch { document.getElementById('stale').textContent = 'board server offline'; }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>
