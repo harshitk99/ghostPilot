@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { AlertTriangle, MousePointerClick } from 'lucide-react';
 import { useIsTauri } from '@/components/use-is-tauri';
 import { useSessionApi } from '@/components/overlay/use-session-api';
+import { ActivityPanel } from '@/components/overlay/activity-panel';
 import { OverlayHeader } from '@/components/overlay/overlay-header';
 import { StealthBanner } from '@/components/overlay/stealth-banner';
 import { HotkeyWarning } from '@/components/overlay/hotkey-warning';
@@ -10,13 +11,13 @@ import { ConsentReminder } from '@/components/overlay/consent-reminder';
 import { TranscriptTicker } from '@/components/overlay/transcript-ticker';
 import { CardFeed } from '@/components/overlay/card-feed';
 import { TypeQuestionInput } from '@/components/overlay/type-question-input';
-import { FilesPanel } from '@/components/overlay/files-panel';
 import { formatHotkey, useGlobalHotkeys } from '@/lib/hotkeys';
 import { isTauri, native } from '@/lib/native';
 import { runDemo, stopDemo } from '@/lib/demo';
 import { useSettingsSync } from '@/components/use-settings-sync';
 import { setClickThrough } from '@/lib/windows';
 import { cn } from '@/lib/utils';
+import { useOverlayUi } from '@/stores/overlay-ui';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
 
@@ -50,6 +51,7 @@ export function Overlay() {
   const hotkeys = useSettings((s) => s.settings.hotkeys);
   const status = useSession((s) => s.status);
   const error = useSession((s) => s.error);
+  const activityOpen = useOverlayUi((s) => s.activityOpen);
   const demoStarted = useRef(false);
 
   useSettingsSync();
@@ -95,8 +97,8 @@ export function Overlay() {
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-white/[0.08]">
         <CardFeed />
       </div>
+      {activityOpen && <ActivityPanel />}
       <TypeQuestionInput api={api} />
-      <FilesPanel />
       <footer className="flex items-center gap-2 border-t border-white/[0.06] px-3 py-1 text-[10.5px] text-zinc-500">
         <span>{formatHotkey(hotkeys.toggleOverlay)} hide</span>
         <span aria-hidden>·</span>

@@ -6,15 +6,16 @@
 //   feedback: FeedbackCard[] oldest first, capped
 // Actions:
 //   startSuggestion(q: { id, text }, speculative?)      new card, status 'pending'
+//   setQuestion(id, text)                               final question text of a speculative card
 //   appendSuggestion(id, fullText)                      replace text with the full text so far, status 'streaming'
 //   setTimings(id, partial AnswerTimings)               merge timings (e.g. firstTokenMs as soon as it is known)
-//   finishSuggestion(id, sources, timings?)             status 'done'
+//   finishSuggestion(id, timings?)             status 'done'
 //   failSuggestion(id, error)                           status 'error'
 //   cancelSuggestion(id)                                status 'cancelled' (hidden by the overlay)
 //   addFeedback(card: FeedbackCard)                     replaces an existing card for the same questionId
 //   clear()
 import { create } from 'zustand';
-import type { AnswerTimings, FeedbackCard, Question, SourceRef, SuggestionCard } from '@/shared/types';
+import type { AnswerTimings, FeedbackCard, Question, SuggestionCard } from '@/shared/types';
 
 export const MAX_CARDS = 30;
 
@@ -24,9 +25,10 @@ export interface CardsState {
   feedback: FeedbackCard[];
 
   startSuggestion: (q: Pick<Question, 'id' | 'text'>, speculative?: boolean) => void;
+  setQuestion: (id: string, question: string) => void;
   appendSuggestion: (id: string, fullText: string) => void;
   setTimings: (id: string, timings: AnswerTimings) => void;
-  finishSuggestion: (id: string, sources: SourceRef[], timings?: AnswerTimings) => void;
+  finishSuggestion: (id: string, timings?: AnswerTimings) => void;
   failSuggestion: (id: string, error: string) => void;
   cancelSuggestion: (id: string) => void;
   addFeedback: (card: FeedbackCard) => void;
@@ -67,18 +69,18 @@ export const useCards = create<CardsState>()((set) => {
           question: q.text,
           text: '',
           status: 'pending',
-          sources: [],
           timings: { speculative },
         };
         return { order, suggestions: prune({ ...s.suggestions, [q.id]: card }, order) };
       }),
+    setQuestion: (id, question) => patch(id, () => ({ question })),
     appendSuggestion: (id, fullText) =>
       patch(id, (c) =>
         c.status === 'cancelled' || c.status === 'error' ? {} : { text: fullText, status: 'streaming' },
       ),
     setTimings: (id, timings) => patch(id, (c) => ({ timings: { ...c.timings, ...timings } })),
-    finishSuggestion: (id, sources, timings) =>
-      patch(id, (c) => ({ status: 'done', sources, timings: { ...c.timings, ...timings } })),
+    finishSuggestion: (id, timings) =>
+      patch(id, (c) => ({ status: 'done', timings: { ...c.timings, ...timings } })),
     failSuggestion: (id, error) => patch(id, () => ({ status: 'error', error })),
     cancelSuggestion: (id) => patch(id, () => ({ status: 'cancelled' })),
     addFeedback: (card) =>

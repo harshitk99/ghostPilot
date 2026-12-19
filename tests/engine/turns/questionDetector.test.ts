@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { classifyQuestion, createQuestionDetector, looksLikeQuestion } from '@/engine/turns/questionDetector';
+import { describe, expect, it } from 'vitest';
+import { classifyQuestion } from '@/engine/turns/questionDetector';
 
 interface Labelled {
   text: string;
@@ -29,8 +29,8 @@ describe('classify (rules)', () => {
     expect(classifyQuestion(text)).toBe(expected);
   });
 
-  it('ignores fewer than 4 words and filler tags', () => {
-    expect(classifyQuestion('What time?')).toBe(false);
+  it('ignores single words and filler tags', () => {
+    expect(classifyQuestion('What?')).toBe(false);
     expect(classifyQuestion('Right?')).toBe(false);
     expect(classifyQuestion('Makes sense?')).toBe(false);
     expect(classifyQuestion('We go live on Friday, right?')).toBe(false);
@@ -54,59 +54,26 @@ describe('classify (rules)', () => {
   });
 });
 
-describe('detect', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('decides by rule without calling the LLM', async () => {
-    const yesNo = vi.fn(async () => true);
-    const d = createQuestionDetector({ yesNo });
-    await expect(d.detect('What is the plan for Q3?')).resolves.toEqual({ isQuestion: true, via: 'rule' });
-    await expect(d.detect('We shipped it.')).resolves.toEqual({ isQuestion: false, via: 'rule' });
-    expect(yesNo).not.toHaveBeenCalled();
-  });
-
-  it('asks yesNo with a 300 ms timeout when unsure', async () => {
-    const yesNo = vi.fn(async () => false);
-    const d = createQuestionDetector({ yesNo });
-    await expect(d.detect('Let me know the revised estimate.')).resolves.toEqual({ isQuestion: false, via: 'llm' });
-    expect(yesNo).toHaveBeenCalledWith(expect.stringContaining('Let me know the revised estimate.'), 300, expect.any(AbortSignal));
-    yesNo.mockResolvedValueOnce(true);
-    await expect(d.detect('Let me know the revised estimate.')).resolves.toEqual({ isQuestion: true, via: 'llm' });
-  });
-
-  it('treats null, errors and timeouts as a question', async () => {
-    await expect(createQuestionDetector({ yesNo: async () => null }).detect('Let me know the estimate.')).resolves.toEqual({ isQuestion: true, via: 'timeout' });
-    await expect(createQuestionDetector({ yesNo: async () => { throw new Error('x'); } }).detect('Let me know the estimate.')).resolves.toEqual({ isQuestion: true, via: 'timeout' });
-    await expect(createQuestionDetector().detect('Let me know the estimate.')).resolves.toEqual({ isQuestion: true, via: 'timeout' });
-
-    vi.useFakeTimers();
-    let seen: AbortSignal | undefined;
-    const slow = createQuestionDetector({
-      yesNo: (_p, _t, signal) => {
-        seen = signal;
-        return new Promise(() => undefined);
-      },
-    });
-    const p = slow.detect('Let me know the estimate.');
-    await vi.advanceTimersByTimeAsync(300);
-    await expect(p).resolves.toEqual({ isQuestion: true, via: 'timeout' });
-    expect(seen?.aborted).toBe(true);
-  });
-});
-
-describe('looksLikeQuestion (speculative start)', () => {
+describe('short, code and Hinglish turns', () => {
   it.each([
-    ['What is the ETA for', true],
-    ['so how are we planning to', true],
-    ['Can you share the', true],
-    ['Is the API documentation shared', true],
-    ['Are we still on track?', true],
-    ['What we did was', false],
-    ['We fixed the bug in', false],
-    ['What is', false],
-    ['We go live Friday, right?', false],
+    ['What is recursion', true],
+    ['if we cut 15 servers but storage doubles what will the new bill be', 'unsure'],
+    ['Calculate the monthly cost', true],
+    ['Why Kafka?', 'unsure'],
+    ['Write code to reverse a linked list', true],
+    ['Tell me the algorithm for binary search', true],
+    ['Explain closures', true],
+    ['Okay so implement a queue using two stacks', true],
+    ['I want you to write a function that merges two arrays', 'unsure'],
+    ['deployment ka status kya hai', 'unsure'],
+    ['binary search ka code likho', 'unsure'],
+    ['ye kaise kaam karta hai', 'unsure'],
+    ['मुझे बताओ ये कैसे काम करता है', 'unsure'],
+    ['ये कब तक होगा?', true],
+    ['haan theek hai kal karte hain', false],
+    ['ठीक है कल मिलते हैं', false],
   ])('%s → %s', (text, expected) => {
-    expect(looksLikeQuestion(text)).toBe(expected);
+    expect(classifyQuestion(text)).toBe(expected);
   });
 });
 
@@ -119,32 +86,12 @@ describe('labelled work-call turns (doc §11.3)', () => {
     expect(asr).toHaveLength(20);
   });
 
-  // the stub never answers in time, so every "unsure" becomes a question (doc §6.1 timeout rule)
-  async function score(set: Labelled[]) {
-    const d = createQuestionDetector({ yesNo: async () => null });
-    const wrong: string[] = [];
-    for (const f of set) {
-      const r = await d.detect(f.text);
-      if (r.isQuestion !== f.isQuestion) wrong.push(`${f.isQuestion ? 'missed' : 'false+'}: ${f.text}`);
-    }
-    return { accuracy: (set.length - wrong.length) / set.length, wrong };
-  }
-
-  it('reaches >= 90% with rules + a stub yesNo: punctuated, ASR-style and overall', async () => {
-    const p = await score(punctuated);
-    const a = await score(asr);
-    const all = await score(fixtures);
-    const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-    console.info(
-      `question detector accuracy: punctuated ${pct(p.accuracy)}, ASR-style ${pct(a.accuracy)}, overall ${pct(all.accuracy)}\n${all.wrong.join('\n')}`,
-    );
-    expect(p.accuracy).toBeGreaterThanOrEqual(0.9);
-    expect(a.accuracy).toBeGreaterThanOrEqual(0.9);
-    expect(all.accuracy).toBeGreaterThanOrEqual(0.9);
-  });
-
-  it('rules alone (unsure counted as question) also reach >= 90%', () => {
-    const correct = fixtures.filter((f) => (classifyQuestion(f.text) !== false) === f.isQuestion).length;
-    expect(correct / fixtures.length).toBeGreaterThanOrEqual(0.9);
+  // unsure turns go to the model, which can still reply SKIP
+  it.each([
+    ['punctuated', punctuated],
+    ['ASR-style', asr],
+  ])('rules (unsure counted as question) reach >= 90%%: %s', (_name, set) => {
+    const wrong = set.filter((f) => (classifyQuestion(f.text) !== false) !== f.isQuestion).map((f) => f.text);
+    expect(1 - wrong.length / set.length, wrong.join('\n')).toBeGreaterThanOrEqual(0.9);
   });
 });

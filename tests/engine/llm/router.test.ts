@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
-import { createLlmRouter, LlmTimeoutError, NoLlmKeyError, needsJsonObjectMode, type LlmRouterDeps, type ModelFactory } from '@/engine/llm/router';
+import { createLlmRouter, LlmTimeoutError, NoLlmKeyError, needsJsonObjectMode, tuningFor, type LlmRouterDeps, type ModelFactory } from '@/engine/llm/router';
 import type { LlmRouterOptions } from '@/engine/contracts';
 import type { ProviderId } from '@/shared/schemas';
 import { generateModel, streamModel } from './mocks';
@@ -13,7 +13,6 @@ function setup(models: Partial<Record<ProviderId, LanguageModel>>, over: Partial
   const opts: LlmRouterOptions = {
     live: { provider: 'groq', model: 'llama-live' },
     fallback: { provider: 'google', model: 'gemini-fallback' },
-    summary: { provider: 'anthropic', model: 'claude-summary' },
     firstTokenTimeoutMs: 60,
     getKey: async () => KEY,
     fetch: vi.fn(async () => new Response('{}', { status: 200 })) as unknown as typeof fetch,
@@ -127,14 +126,22 @@ describe('LlmRouter.streamText', () => {
     expect(live.signals[0]?.aborted).toBe(true);
   });
 
-  it('asks for no reasoning on the live tier only', async () => {
+  it('gives always-thinking models low effort and token headroom, so the answer is not starved', async () => {
     const live = streamModel(['x']);
-    const sum = streamModel(['y']);
-    const { router } = setup({ groq: live.model, anthropic: sum.model, google: streamModel(['z']).model });
+    const { router } = setup({ groq: live.model }, { live: { provider: 'groq', model: 'openai/gpt-oss-120b' } });
+    await collect((await router.streamText({ system: 's', prompt: 'p', maxOutputTokens: 80 })).textStream);
+    expect(live.model.doStreamCalls[0]).toMatchObject({ reasoning: 'low', maxOutputTokens: 592 });
+
+    expect(tuningFor({ provider: 'google', model: 'gemini-flash-latest' })).toMatchObject({ reasoning: 'low', extraTokens: 1024 });
+    expect(tuningFor({ provider: 'google', model: 'gemini-2.5-flash' })).toEqual({ reasoning: 'none', extraTokens: 0 });
+    expect(tuningFor({ provider: 'groq', model: 'qwen/qwen3.8-27b' })).toMatchObject({ reasoning: 'none', groqEffort: 'none' });
+  });
+
+  it('asks for no reasoning', async () => {
+    const live = streamModel(['x']);
+    const { router } = setup({ groq: live.model, google: streamModel(['z']).model });
     await collect((await router.streamText({ system: 's', prompt: 'p' })).textStream);
-    await collect((await router.streamText({ system: 's', prompt: 'p', tier: 'summary' })).textStream);
     expect(live.model.doStreamCalls[0]?.reasoning).toBe('none');
-    expect(sum.model.doStreamCalls[0]?.reasoning).toBeUndefined();
   });
 
   it('fetches keys in parallel once and caches them until clearKeyCache()', async () => {
@@ -142,10 +149,10 @@ describe('LlmRouter.streamText', () => {
     const { router } = setup({ groq: streamModel(['a']).model, google: streamModel(['b']).model }, { getKey });
     await router.warmUp();
     await collect((await router.streamText({ system: 's', prompt: 'p' })).textStream);
-    expect(getKey).toHaveBeenCalledTimes(3); // groq, google, anthropic (summary), each once
+    expect(getKey).toHaveBeenCalledTimes(2); // groq, google, each once
     router.clearKeyCache();
     await collect((await router.streamText({ system: 's', prompt: 'p' })).textStream);
-    expect(getKey).toHaveBeenCalledTimes(5);
+    expect(getKey).toHaveBeenCalledTimes(4);
   });
 
   it('does not cache a missing key', async () => {
@@ -184,13 +191,6 @@ describe('LlmRouter.streamText', () => {
     await expect(consume).rejects.toMatchObject({ name: 'AbortError' });
     expect(got).toBe('a');
     expect(live.signals[0]?.aborted).toBe(true);
-  });
-
-  it('uses the summary model on the summary tier', async () => {
-    const sum = streamModel(['summary']);
-    const { router } = setup({ anthropic: sum.model, google: streamModel(['x']).model });
-    const res = await router.streamText({ system: 's', prompt: 'p', tier: 'summary' });
-    expect(res.provider).toBe('anthropic');
   });
 
   it('never logs the key or the prompt', async () => {
@@ -248,25 +248,6 @@ describe('LlmRouter.generateObject', () => {
     setTimeout(() => ac.abort(), 10);
     await expect(p).rejects.toMatchObject({ name: 'AbortError' });
     expect(fb.doGenerateCalls.length).toBe(0);
-  });
-});
-
-describe('LlmRouter.yesNo', () => {
-  it('parses yes / no', async () => {
-    expect(await setup({ groq: generateModel('Yes.') }).router.yesNo('q', 300)).toBe(true);
-    expect(await setup({ groq: generateModel('no') }).router.yesNo('q', 300)).toBe(false);
-    expect(await setup({ groq: generateModel('maybe') }).router.yesNo('q', 300)).toBeNull();
-  });
-
-  it('returns null on timeout', async () => {
-    const { router } = setup({ groq: generateModel('yes', { delayMs: 500 }) });
-    const t0 = Date.now();
-    expect(await router.yesNo('q', 30)).toBeNull();
-    expect(Date.now() - t0).toBeLessThan(400);
-  });
-
-  it('returns null with no keys', async () => {
-    expect(await setup({}, { getKey: async () => null }).router.yesNo('q', 300)).toBeNull();
   });
 });
 

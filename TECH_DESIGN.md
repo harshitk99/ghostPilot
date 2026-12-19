@@ -1,5 +1,9 @@
 
 # GhostPilot — Technical Design Doc
+> **Changed 2026-12-19 (DECISIONS X4):** call history, session summaries, file search and the SQLite database were
+> removed. Ignore them wherever they appear below (D3, D9, §2–§5, §6.4, §7 data model, §10.3, §11.3 feedback set, M4, M5).
+> Question detection now works in 5 s windows, with Hinglish and code answers (DECISIONS X6, replaces §6.1).
+
 2026-12-09 · 
 
 ## 1. Summary and key decisions

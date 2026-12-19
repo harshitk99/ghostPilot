@@ -1,7 +1,7 @@
 // Controllable fakes for the copilot tests: a router whose streams the test drives token by token.
 import { vi } from 'vitest';
-import type { KnowledgeService, LlmRouter, LlmStreamResult, StreamTextRequest } from '@/engine/contracts';
-import type { KnowledgeChunk, Question, Turn } from '@/shared/types';
+import type { LlmRouter, LlmStreamResult, StreamTextRequest } from '@/engine/contracts';
+import type { Question, Turn } from '@/shared/types';
 import type { ProviderId } from '@/shared/schemas';
 import type { ZodType } from 'zod';
 
@@ -55,7 +55,6 @@ export class FakeRouter implements LlmRouter {
   generateObject<T>(req: StreamTextRequest & { schema: ZodType<T> }): Promise<{ object: T; provider: ProviderId; model: string; ms: number }> {
     return this.generateObjectMock(req) as Promise<{ object: T; provider: ProviderId; model: string; ms: number }>;
   }
-  yesNo = vi.fn(async () => null);
   warmUp = vi.fn(async () => {});
 
   async streamText(req: StreamTextRequest): Promise<LlmStreamResult> {
@@ -74,10 +73,6 @@ export const tick = () => new Promise((r) => setImmediate(r));
 /** let promise chains settle */
 export async function settle(n = 5) {
   for (let i = 0; i < n; i++) await tick();
-}
-
-export function fakeKnowledge(chunks: KnowledgeChunk[] = []): Pick<KnowledgeService, 'search'> & { search: ReturnType<typeof vi.fn> } {
-  return { search: vi.fn(async () => chunks) };
 }
 
 export function fakeTurns(turns: Turn[] = []) {

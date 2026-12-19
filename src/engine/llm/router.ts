@@ -9,7 +9,6 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { z } from 'zod';
 import type { ModelRef, ProviderId } from '@/shared/schemas';
 import type { LlmRouter, LlmRouterOptions, LlmStreamResult, StreamTextRequest } from '../contracts';
-import { YES_NO_SYSTEM } from '../copilot/prompts';
 
 /** Builds a language model for one call. Injectable so tests can use `MockLanguageModelV4` from `ai/test`. */
 export type ModelFactory = (ref: ModelRef, apiKey: string, fetch: typeof globalThis.fetch) => LanguageModel;
@@ -65,6 +64,29 @@ const WARM_UP: Record<ProviderId, (key: string) => { url: string; headers: Recor
 export function needsJsonObjectMode(ref: ModelRef): boolean {
   return ref.provider === 'groq' && /llama|gemma|mixtral|qwen|deepseek/i.test(ref.model);
 }
+
+/**
+ * Reasoning settings per model. The visible answer must not be starved: thinking counts against maxOutputTokens, so a
+ * model that always thinks would spend an 80-token cap before writing a word. Those get low effort plus headroom.
+ */
+export function tuningFor(ref: ModelRef, think = false): {
+  reasoning: 'none' | 'low' | 'medium';
+  /** tokens added to maxOutputTokens for thinking (answer length is still limited by the prompt) */
+  extraTokens: number;
+  groqEffort?: 'none';
+} {
+  const { provider, model } = ref;
+  if (provider === 'groq' && /gpt-oss/i.test(model))
+    return think ? { reasoning: 'medium', extraTokens: 2048 } : { reasoning: 'low', extraTokens: 512 };
+  // the SDK doesn't know newer Qwen ids and would drop `reasoning`, so the effort is also set as a provider option
+  if (provider === 'groq' && /qwen/i.test(model)) return { reasoning: 'none', extraTokens: 0, groqEffort: 'none' };
+  // Gemini 3+ and the `-latest` aliases can't switch thinking off; 2.x Flash can
+  if (provider === 'google' && !/gemini-[12]\./i.test(model))
+    return think ? { reasoning: 'medium', extraTokens: 3072 } : { reasoning: 'low', extraTokens: 1024 };
+  return { reasoning: 'none', extraTokens: 0 };
+}
+
+const outputCap = (max: number | undefined, extra: number) => (max === undefined ? undefined : max + extra);
 
 interface Candidate {
   ref: ModelRef;
@@ -152,15 +174,14 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
     return p;
   }
 
-  const refsFor = (tier: 'live' | 'summary'): ModelRef[] => {
-    const first = tier === 'summary' ? opts.summary : opts.live;
-    const list = [first, opts.fallback];
+  const modelRefs = (): ModelRef[] => {
+    const list = [opts.live, opts.fallback];
     return list.filter((r, i) => list.findIndex((o) => o.provider === r.provider && o.model === r.model) === i);
   };
 
   /** Candidates in order, skipping models whose provider has no key. Throws when none is usable. */
-  async function candidates(tier: 'live' | 'summary'): Promise<Candidate[]> {
-    const refs = refsFor(tier);
+  async function candidates(): Promise<Candidate[]> {
+    const refs = modelRefs();
     const keys = await Promise.all(refs.map((r) => getKey(r.provider)));
     const out: Candidate[] = [];
     refs.forEach((ref, i) => {
@@ -172,20 +193,19 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
     return out;
   }
 
-  /** live tier: no thinking, so reasoning models can't spend maxOutputTokens before the answer */
-  const reasoningFor = (tier: 'live' | 'summary') => (tier === 'live' ? ('none' as const) : undefined);
-
   async function streamText(req: StreamTextRequest): Promise<LlmStreamResult> {
-    const tier = req.tier ?? 'live';
     const t0 = now();
     if (req.signal?.aborted) throw abortError();
-    const list = await candidates(tier);
+    const list = await candidates();
     let lastError: unknown = null;
 
     for (let i = 0; i < list.length; i++) {
       const { ref, key } = list[i]!;
       const isLast = i === list.length - 1;
-      const firstTimeout = isLast ? lastFirstTokenTimeoutMs : opts.firstTokenTimeoutMs;
+      const firstTimeout = Math.max(
+        isLast ? lastFirstTokenTimeoutMs : opts.firstTokenTimeoutMs,
+        req.minFirstTokenTimeoutMs ?? 0,
+      );
       const controller = new AbortController();
       const unlink = link(controller, req.signal);
       if (req.signal?.aborted) {
@@ -193,12 +213,14 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
         throw abortError();
       }
       const attemptStart = now();
+      const tuning = tuningFor(ref, req.think);
       const result = aiStreamText({
         model: modelFactory(ref, key, opts.fetch),
         instructions: req.system,
         prompt: req.prompt,
-        maxOutputTokens: req.maxOutputTokens,
-        reasoning: reasoningFor(tier),
+        maxOutputTokens: outputCap(req.maxOutputTokens, tuning.extraTokens),
+        reasoning: tuning.reasoning,
+        ...(tuning.groqEffort ? { providerOptions: { groq: { reasoningEffort: tuning.groqEffort } } } : {}),
         abortSignal: controller.signal,
         maxRetries: 0, // failover replaces retries: a retry on a slow provider costs more than switching
         onError: () => {}, // errors are read from fullStream below
@@ -269,7 +291,7 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
       }
 
       const firstTokenMs = Math.round(now() - t0);
-      log('llm.first_token', { provider: ref.provider, model: ref.model, tier, firstTokenMs, attempt: i + 1 });
+      log('llm.first_token', { provider: ref.provider, model: ref.model, firstTokenMs, attempt: i + 1 });
       const firstText = first;
       const signal = req.signal;
 
@@ -307,17 +329,16 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
       };
     }
 
-    log('llm.all_failed', { tier, error: errMsg(lastError) });
+    log('llm.all_failed', { error: errMsg(lastError) });
     throw lastError instanceof Error ? lastError : new Error(`All LLM providers failed: ${errMsg(lastError)}`);
   }
 
   async function generateObject<T>(
     req: StreamTextRequest & { schema: import('zod').ZodType<T> },
   ): Promise<{ object: T; provider: ProviderId; model: string; ms: number }> {
-    const tier = req.tier ?? 'live';
     const t0 = now();
     if (req.signal?.aborted) throw abortError();
-    const list = await candidates(tier);
+    const list = await candidates();
     // Structured calls can't be judged by first token; give a non-final attempt a bounded time instead.
     const attemptTimeoutMs = Math.max(5000, opts.firstTokenTimeoutMs * 4);
     let lastError: unknown = null;
@@ -330,6 +351,11 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
       const timer = isLast ? undefined : setTimeout(() => controller.abort(), attemptTimeoutMs);
       const attemptStart = now();
       const jsonObjectMode = needsJsonObjectMode(ref);
+      const tuning = tuningFor(ref);
+      const groq = {
+        ...(jsonObjectMode ? { structuredOutputs: false } : {}),
+        ...(tuning.groqEffort ? { reasoningEffort: tuning.groqEffort } : {}),
+      };
       let instructions = req.system;
       if (jsonObjectMode) {
         let schemaText = '';
@@ -345,15 +371,15 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
           model: modelFactory(ref, key, opts.fetch),
           instructions,
           prompt: req.prompt,
-          maxOutputTokens: req.maxOutputTokens,
-          reasoning: reasoningFor(tier),
+          maxOutputTokens: outputCap(req.maxOutputTokens, tuning.extraTokens),
+          reasoning: tuning.reasoning,
           abortSignal: controller.signal,
           maxRetries: 0,
           output: Output.object({ schema: req.schema }),
-          ...(jsonObjectMode ? { providerOptions: { groq: { structuredOutputs: false } } } : {}),
+          ...(Object.keys(groq).length > 0 ? { providerOptions: { groq } } : {}),
         });
         const ms = Math.round(now() - t0);
-        log('llm.object_done', { provider: ref.provider, model: ref.model, tier, ms, attempt: i + 1 });
+        log('llm.object_done', { provider: ref.provider, model: ref.model, ms, attempt: i + 1 });
         return { object: res.output as T, provider: ref.provider, model: ref.model, ms };
       } catch (err) {
         if (req.signal?.aborted) throw abortError();
@@ -374,56 +400,15 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
     throw lastError instanceof Error ? lastError : new Error(`All LLM providers failed: ${errMsg(lastError)}`);
   }
 
-  async function yesNo(prompt: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean | null> {
-    const t0 = now();
-    const controller = new AbortController();
-    const unlink = link(controller, signal);
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let provider: ProviderId | null = null;
-    try {
-      // the key lookup counts against the timeout too
-      const list = await withTimeout(candidates('live'), timeoutMs);
-      if (list === 'timeout' || controller.signal.aborted) return null;
-      const { ref, key } = list[0]!; // fastest model only: there is no time for failover inside 300 ms
-      provider = ref.provider;
-      const res = await generateText({
-        model: modelFactory(ref, key, opts.fetch),
-        instructions: YES_NO_SYSTEM,
-        prompt,
-        maxOutputTokens: 3,
-        temperature: 0,
-        reasoning: 'none',
-        abortSignal: controller.signal,
-        maxRetries: 0,
-      });
-      const word = /\b(yes|no)\b/i.exec(res.text)?.[1]?.toLowerCase();
-      log('llm.yes_no', { provider, ms: Math.round(now() - t0), result: word ?? null });
-      return word === 'yes' ? true : word === 'no' ? false : null;
-    } catch (err) {
-      log('llm.yes_no', {
-        provider,
-        ms: Math.round(now() - t0),
-        result: null,
-        reason: controller.signal.aborted ? 'timeout' : errMsg(err),
-      });
-      return null;
-    } finally {
-      clearTimeout(timer);
-      unlink();
-    }
-  }
-
   /** Fetches and caches the keys, then opens TLS to each provider in parallel. */
   async function warmUp(): Promise<void> {
-    const providers = [...new Set([opts.live.provider, opts.fallback.provider, opts.summary.provider])];
+    const providers = [...new Set([opts.live.provider, opts.fallback.provider])];
     await Promise.all(
       providers.map(async (provider) => {
         const t0 = now();
         try {
           const key = await getKey(provider);
-          // the summary provider's key is cached, but its TLS is not opened: it is only used at session end
-          const live = provider === opts.live.provider || provider === opts.fallback.provider;
-          if (!key || !live) return;
+          if (!key) return;
           const { url, headers } = WARM_UP[provider](key);
           const res = await opts.fetch(url, { method: 'GET', headers });
           await res.arrayBuffer().catch(() => undefined); // drain so the connection goes back to the pool
@@ -435,5 +420,5 @@ export function createLlmRouter(opts: LlmRouterOptions, deps: LlmRouterDeps = {}
     );
   }
 
-  return { streamText, generateObject, yesNo, warmUp, clearKeyCache: () => keyCache.clear() };
+  return { streamText, generateObject, warmUp, clearKeyCache: () => keyCache.clear() };
 }

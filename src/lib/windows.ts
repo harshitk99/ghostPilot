@@ -51,14 +51,6 @@ export function openSettingsWindow(navigate: Navigate = defaultNavigate): Promis
   );
 }
 
-/** Open (or focus) the history window at /history/. Browser fallback: `navigate('/history/')`. */
-export function openHistoryWindow(navigate: Navigate = defaultNavigate): Promise<void> {
-  return openAppWindow(
-    { label: 'history', url: '/history/', title: 'GhostPilot history', width: 900, height: 640 },
-    navigate,
-  );
-}
-
 // Focus hand-off state (§10.1). `focusToken` counts focus requests; `releaseGen` counts releases.
 // A request that resolves late does nothing if a newer request exists (StrictMode mount/unmount/mount);
 // it undoes focusable only when it is the latest request and a release happened while it was in flight.

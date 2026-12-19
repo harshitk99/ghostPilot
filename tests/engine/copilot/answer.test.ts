@@ -1,31 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCopilot, questionSimilarity } from '@/engine/copilot';
+import { sameQuestion } from '@/engine/copilot/answer';
 import type { CopilotEvents } from '@/engine/contracts';
-import type { KnowledgeChunk } from '@/shared/types';
-import { FakeRouter, fakeKnowledge, fakeTurns, question, settle } from './fakes';
+import { FakeRouter, fakeTurns, question, settle } from './fakes';
 
-const chunks: KnowledgeChunk[] = [
-  { id: 1, fileId: 1, fileName: 'plan.pdf', page: 3, text: 'Phase two ships 14 March.', score: -2 },
-  { id: 2, fileId: 2, fileName: 'notes.md', page: null, text: 'Owner: Priya.', score: -1 },
-];
-
-function setup(over: { features?: { answerSuggestions: boolean; feedback: boolean }; repo?: object } = {}) {
+function setup(over: { features?: { answerSuggestions: boolean; feedback: boolean } } = {}) {
   let clock = 100_000;
   const router = new FakeRouter();
-  const knowledge = fakeKnowledge(chunks);
   const turns = fakeTurns();
   let n = 0;
   const copilot = createCopilot({
     router,
-    knowledge,
     turns,
-    repo: over.repo,
     now: () => clock,
     features: () => over.features ?? { answerSuggestions: true, feedback: true },
     genId: () => `spec-${++n}`,
   });
   const events: { type: keyof CopilotEvents; payload: unknown }[] = [];
-  for (const type of ['answerStart', 'answerToken', 'answerDone', 'answerError', 'answerCancelled', 'log'] as const) {
+  for (const type of ['answerStart', 'answerToken', 'answerDone', 'answerError', 'answerCancelled', 'questionUpdated', 'prompt', 'log'] as const) {
     copilot.on(type, (payload) => events.push({ type, payload }));
   }
   const of = <K extends keyof CopilotEvents>(type: K) =>
@@ -33,7 +25,6 @@ function setup(over: { features?: { answerSuggestions: boolean; feedback: boolea
   return {
     copilot,
     router,
-    knowledge,
     turns,
     events,
     of,
@@ -43,15 +34,13 @@ function setup(over: { features?: { answerSuggestions: boolean; feedback: boolea
 }
 
 describe('Copilot.answer', () => {
-  it('runs retrieval -> stream and emits start, accumulated tokens and done with sources + timings', async () => {
-    const saveAnswer = vi.fn(async () => {});
-    const t = setup({ repo: { saveAnswer } });
+  it('streams and emits start, accumulated tokens and done with timings', async () => {
+    const t = setup();
     t.copilot.answer(question('q1', 'When does phase two ship?', t.now()));
     await settle();
-    expect(t.knowledge.search).toHaveBeenCalledWith('When does phase two ship?', 4);
     expect(t.router.streams).toHaveLength(1);
-    expect(t.router.streams[0]!.req.prompt).toContain('[1] plan.pdf p.3: Phase two ships 14 March.');
-    expect(t.router.streams[0]!.req.maxOutputTokens).toBe(80);
+    expect(t.router.streams[0]!.req.prompt).toContain('<question>When does phase two ship?</question>');
+    expect(t.router.streams[0]!.req.maxOutputTokens).toBe(160);
     t.advance(400);
     t.router.streams[0]!.push('It ships', ' on 14 March.');
     t.router.streams[0]!.end();
@@ -63,16 +52,9 @@ describe('Copilot.answer', () => {
     expect(done).toMatchObject({
       questionId: 'q1',
       text: 'It ships on 14 March.',
-      sources: [
-        { fileName: 'plan.pdf', page: 3 },
-        { fileName: 'notes.md', page: null },
-      ],
-      timings: { retrievalMs: 0, firstTokenMs: 0, doneMs: 400, provider: 'groq', model: 'fake-model', speculative: false },
+      timings: { firstTokenMs: 0, doneMs: 400, provider: 'groq', model: 'fake-model', speculative: false },
     });
     expect(t.turns.setSuggestedAnswer).toHaveBeenCalledWith('q1', 'It ships on 14 March.');
-    expect(saveAnswer).toHaveBeenCalledWith(
-      expect.objectContaining({ questionId: 'q1', text: 'It ships on 14 March.', provider: 'groq', totalMs: 400 }),
-    );
   });
 
   it('answers each question id once', async () => {
@@ -140,15 +122,6 @@ describe('Copilot.answer', () => {
     expect(t.of('answerDone').map((d) => d.questionId)).toEqual(['q2']);
   });
 
-  it('repo failures never break the flow', async () => {
-    const t = setup({ repo: { saveAnswer: vi.fn(async () => Promise.reject(new Error('db locked'))) } });
-    t.router.autoTokens = ['ok'];
-    t.copilot.answer(question('q1', 'Hello?', t.now()));
-    await settle();
-    expect(t.of('answerDone')).toHaveLength(1);
-    expect(t.of('log').some((l) => l.msg === 'answer.persist_failed')).toBe(true);
-  });
-
   it('cancelAll aborts the current answer and clears the queue', async () => {
     const t = setup();
     t.copilot.answer(question('q1', 'First?', t.now()));
@@ -164,9 +137,7 @@ describe('Copilot.answer', () => {
 
 describe('Copilot.speculate', () => {
   it('confirm() with essentially the same text keeps the run; a later answer() for it is absorbed', async () => {
-    const saveQuestion = vi.fn(async () => {});
-    const saveAnswer = vi.fn(async () => {});
-    const t = setup({ repo: { saveQuestion, saveAnswer } });
+    const t = setup();
     const h = t.copilot.speculate('s1', 'what is the deadline for phase two')!;
     expect(h).not.toBeNull();
     await settle();
@@ -182,8 +153,6 @@ describe('Copilot.speculate', () => {
     const [done] = t.of('answerDone');
     expect(done).toMatchObject({ questionId: 'spec-1', text: 'The 14th of March.', timings: { speculative: true, doneMs: 100 } });
     expect(t.turns.setSuggestedAnswer).toHaveBeenCalledWith('spec-1', 'The 14th of March.');
-    expect(saveQuestion).toHaveBeenCalledWith(expect.objectContaining({ id: 'spec-1', text: 'What is the deadline for phase two?' }));
-    expect(saveAnswer).toHaveBeenCalled();
 
     // the session may still call answer() for the detected question: no second LLM call
     t.copilot.answer(question('q-final', 'What is the deadline for phase two?', t.now()));
@@ -192,17 +161,16 @@ describe('Copilot.speculate', () => {
     expect(t.turns.setSuggestedAnswer).toHaveBeenCalledWith('q-final', 'The 14th of March.');
   });
 
-  it('persists only after confirm when the run finished first', async () => {
-    const saveAnswer = vi.fn(async () => {});
-    const t = setup({ repo: { saveAnswer } });
+  it('hands the answer to the turn manager only after confirm when the run finished first', async () => {
+    const t = setup();
     t.router.autoTokens = ['Answer.'];
     const h = t.copilot.speculate('s1', 'can you share the budget numbers')!;
     await settle();
     expect(t.of('answerDone')).toHaveLength(1);
-    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(t.turns.setSuggestedAnswer).not.toHaveBeenCalled();
     expect(h.confirm('Can you share the budget numbers?')).toBe(true);
     await settle();
-    expect(saveAnswer).toHaveBeenCalledTimes(1);
+    expect(t.turns.setSuggestedAnswer).toHaveBeenCalledTimes(1);
   });
 
   it('confirm() with a different question cancels the run and returns false', async () => {
@@ -246,7 +214,9 @@ describe('Copilot.speculate', () => {
     await settle();
     t.router.streams[0]!.fail(new Error('503 upstream'));
     await settle();
-    expect(t.of('answerError')).toHaveLength(1);
+    // a failed draft is hidden: the question is asked again when the window closes
+    expect(t.of('answerError')).toHaveLength(0);
+    expect(t.of('answerCancelled')).toHaveLength(1);
     expect(h.confirm('What is the deadline for phase two?')).toBe(false);
     t.router.autoTokens = ['14 March.'];
     t.copilot.answer(question('q1', 'What is the deadline for phase two?', t.now()));
@@ -269,13 +239,11 @@ describe('Copilot.speculate', () => {
     expect(t.of('answerDone').map((d) => d.questionId)).toEqual(['q1']);
   });
 
-  it('cancelling a run stuck in retrieval frees the queue at once', async () => {
+  it('a draft stuck waiting for the model does not hold up a real question', async () => {
     const t = setup();
-    t.knowledge.search.mockImplementationOnce(() => new Promise(() => {})); // hangs forever
+    vi.spyOn(t.router, 'streamText').mockImplementationOnce(() => new Promise(() => {})); // hangs forever
     const h = t.copilot.speculate('s1', 'how is hiring going this quarter')!;
     t.copilot.answer(question('q2', 'Who owns QA?', t.now()));
-    await settle();
-    expect(t.router.streams).toHaveLength(0);
     h.cancel();
     expect(t.of('answerCancelled')).toEqual([{ questionId: 'spec-1' }]);
     await settle();
@@ -317,11 +285,78 @@ describe('Copilot.speculate', () => {
     expect(h3.confirm('And who is paying for the extra servers we need?')).toBe(true);
   });
 
-  it('returns null while a real answer is in flight', async () => {
+  it('drafts the next question while an answer is still streaming; cancelAll stops both', async () => {
     const t = setup();
     t.copilot.answer(question('q1', 'First?', t.now()));
     await settle();
-    expect(t.copilot.speculate('s1', 'what about the second thing')).toBeNull();
+    const h = t.copilot.speculate('s1', 'what about the second thing')!;
+    await settle();
+    expect(t.router.streams).toHaveLength(2);
+    expect(h.confirm('What about the second thing?')).toBe(true);
+    t.copilot.cancelAll();
+    expect(t.router.streams.every((s) => s.req.signal?.aborted)).toBe(true);
+  });
+
+  it('a "maybe" question shows no card when the model replies SKIP', async () => {
+    const t = setup();
+    t.router.autoTokens = ['SK', 'IP'];
+    const h = t.copilot.speculate('s1', 'woh kya tha yaar', { maybe: true })!;
+    await settle();
+    expect(t.router.streams[0]!.req.system).toContain('SKIP');
+    expect(t.of('answerStart')).toHaveLength(0);
+    expect(t.of('answerToken')).toHaveLength(0);
+    expect(h.skipped('Woh kya tha yaar.')).toBe(true);
+    expect(h.confirm('Woh kya tha yaar.')).toBe(false);
+  });
+
+  it('a "maybe" question with a real answer shows the card, and the answer is sent along next time', async () => {
+    const t = setup();
+    t.router.autoTokens = ['Sab', ' theek hai.'];
+    const h = t.copilot.speculate('s1', 'deployment ka kya status hai', { maybe: true })!;
+    await settle();
+    expect(t.of('answerStart')).toHaveLength(1);
+    expect(h.confirm('Deployment ka kya status hai?')).toBe(true);
+    expect(t.of('questionUpdated')).toEqual([{ questionId: 'spec-1', text: 'Deployment ka kya status hai?' }]);
+    t.copilot.answer(question('q2', 'And what is next?', t.now()));
+    await settle();
+    expect(t.of('prompt').at(-1)!.prompt).toContain('Q: Deployment ka kya status hai?\nSuggested: Sab theek hai.');
+  });
+});
+
+describe('sameQuestion', () => {
+  const base = 'what will the total bill be if we keep 25 servers and double the storage';
+  it.each([
+    [base + '?', true],
+    ['so ' + base + ' please', true],
+    [base.replace('25', '15'), false],
+    [base.replace('keep', 'do not keep'), false],
+    [base + ' for each region', false],
+  ])('%s → %s', (other, expected) => {
+    expect(sameQuestion(base, other)).toBe(expected);
+  });
+});
+
+describe('Copilot.dismiss', () => {
+  it('hides a replaced answer and leaves it out of the next prompt', async () => {
+    const t = setup();
+    t.router.autoTokens = ['Old result 42.'];
+    t.copilot.answer(question('q1', 'What is the total?', t.now()));
+    await settle();
+    t.copilot.dismiss('q1');
+    expect(t.of('answerCancelled')).toEqual([{ questionId: 'q1' }]);
+    t.copilot.answer(question('q2', 'What is the total with tax?', t.now()));
+    await settle();
+    expect(t.router.streams.at(-1)!.req.prompt).not.toContain('Old result');
+  });
+  it('stops a running answer so the fuller question starts at once', async () => {
+    const t = setup();
+    t.copilot.answer(question('q1', 'What is the total?', t.now()));
+    await settle();
+    t.copilot.dismiss('q1');
+    t.copilot.answer(question('q2', 'What is the total with tax?', t.now()));
+    await settle();
+    expect(t.router.streams[0]!.req.signal?.aborted).toBe(true);
+    expect(t.router.streams).toHaveLength(2);
   });
 });
 

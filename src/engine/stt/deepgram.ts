@@ -39,6 +39,11 @@ export function buildDeepgramUrl(opts: Pick<SttOptions, 'model' | 'language' | '
     utterance_end_ms: String(Math.max(1000, Math.round(opts.utteranceEndMs))),
     vad_events: 'true',
   });
+  if (opts.language === 'multi' && opts.model.startsWith('nova-3')) {
+    // Hinglish: bias detection towards English + Hindi
+    p.append('language_hint', 'en');
+    p.append('language_hint', 'hi');
+  }
   return `${DEEPGRAM_URL}?${p.toString()}`;
 }
 

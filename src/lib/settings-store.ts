@@ -1,6 +1,6 @@
 // Settings persistence (tech doc §7). Tauri: plugin-store `settings.json` (key "settings").
 // Browser (pnpm dev preview): localStorage. Always validated with SettingsSchema; invalid -> DEFAULT_SETTINGS.
-import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from '@/shared/schemas';
+import { DEFAULT_SETTINGS, SettingsSchema, type ModelRef, type Settings } from '@/shared/schemas';
 import { isTauri } from '@/lib/native';
 
 const FILE = 'settings.json';
@@ -22,15 +22,36 @@ export function defaultSettings(): Settings {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Models the provider has shut down -> replacement. Saved settings name a model, so a new default alone won't fix them. */
+const RETIRED_MODELS: Record<string, string> = {
+  'groq:llama-3.3-70b-versatile': 'openai/gpt-oss-120b', // shut down 2026-08-16
+  'groq:llama-3.1-8b-instant': 'openai/gpt-oss-20b', // shut down 2026-08-16
+};
+
+/**
+ * Settings saved before question windows (X6) hold the old default `en-IN`, which garbles Hinglish. Move those to
+ * `multi` once; after the next save `questionWindowMs` is present and the user's own choice is kept.
+ */
+function upgradeLanguage(raw: unknown): unknown {
+  if (!isObj(raw) || !isObj(raw.stt) || 'questionWindowMs' in raw.stt || raw.stt.language !== 'en-IN') return raw;
+  return { ...raw, stt: { ...raw.stt, language: 'multi' } };
+}
+
+function replaceRetired(s: Settings): Settings {
+  const fix = (r: ModelRef): ModelRef => ({ ...r, model: RETIRED_MODELS[`${r.provider}:${r.model}`] ?? r.model });
+  return { ...s, llm: { ...s.llm, live: fix(s.llm.live), fallback: fix(s.llm.fallback) } };
+}
+
 /**
  * Validate stored data without losing good values: each top-level section is deep-merged onto its default and
  * validated on its own. If a section is invalid, its fields are tried one by one on top of the default section,
  * so one bad field only resets that field. Unknown keys are dropped; missing ones get defaults.
  */
-export function parseSettings(raw: unknown): Settings {
+export function parseSettings(input: unknown): Settings {
+  const raw = upgradeLanguage(input);
   const defaults = defaultSettings();
   const whole = SettingsSchema.safeParse(raw);
-  if (whole.success) return whole.data;
+  if (whole.success) return replaceRetired(whole.data);
   if (!isObj(raw)) return defaults;
 
   const shape = SettingsSchema.shape;
@@ -59,7 +80,7 @@ export function parseSettings(raw: unknown): Settings {
     out[key] = section;
   }
   const final = SettingsSchema.safeParse(out);
-  return final.success ? final.data : defaults;
+  return final.success ? replaceRetired(final.data) : defaults;
 }
 
 export async function loadSettings(): Promise<Settings> {

@@ -2,18 +2,18 @@
 
 A hidden overlay copilot for work calls on Google Meet, Zoom, Teams and Discord (Windows 10 2004+ / 11).
 It hears both sides of the call (A = the other people, B = you), suggests a short answer when A asks a question,
-and after you reply, tells you what you missed and gives a better line. Answers use your own files first.
+and after you reply, tells you what you missed and gives a better line.
 
 - **Hidden:** the overlay is excluded from screen shares and recordings (`WDA_EXCLUDEFROMCAPTURE`) and never takes focus from the meeting app.
 - **Fast:** Deepgram streaming STT plus a speculative LLM start; target is first words on screen within 1.5 s of A finishing.
-- **Private:** your own API keys stay in Windows Credential Manager. Audio is never saved. Files and transcripts stay in local SQLite.
+- **Private:** your own API keys stay in Windows Credential Manager. Audio, transcripts and answers are never saved; they live in memory until you close the app.
 - **Consent:** GhostPilot records other people's voices, so tell people on the call. The app shows a reminder at session start.
 
 Spec: [`TECH_DESIGN.md`](TECH_DESIGN.md) · Decisions and deviations: [`DECISIONS.md`](DECISIONS.md) · Notes for Claude: [`CLAUDE.md`](CLAUDE.md)
 
 ## Stack
 Tauri v2 (thin Rust layer: WASAPI mic + loopback capture, window flags, keyring) · Next.js 16 static export ·
-React 19 · Tailwind 4 · Zustand · Vercel AI SDK (Groq / Gemini / Anthropic / OpenAI) · Deepgram · SQLite FTS5.
+React 19 · Tailwind 4 · Zustand · Vercel AI SDK (Groq / Gemini / Anthropic / OpenAI) · Deepgram.
 
 ## Run it
 Requirements: Node 22+, pnpm, Rust `stable-x86_64-pc-windows-msvc`, Visual Studio C++ build tools, WebView2.
@@ -34,18 +34,18 @@ First run: open Settings → API keys and add a Deepgram key plus a Groq or Gemi
 
 ## Layout
 ```
-src/app/          overlay (/), settings, history routes
+src/app/          overlay (/) and settings routes
 src/components/   overlay cards, settings tabs, ui primitives
-src/engine/       stt/, turns/, copilot/, llm/, knowledge/, db/, session.ts (wiring)
+src/engine/       stt/, turns/, copilot/, llm/, session.ts (wiring)
 src/shared/       contracts shared by TS and Rust
 src/stores/       Zustand stores the engine writes to
-src-tauri/        Rust: audio/, window.rs, secrets.rs, system.rs, migrations/
+src-tauri/        Rust: audio/, window.rs, secrets.rs, system.rs
 tests/            Vitest suites + fixtures
 ops/              agent status board used during the multi-agent build (`pnpm board`)
 ```
 
 ## Status
-MVP code for milestones M0–M4 is written. Every area was reviewed and approved by code-review agents (229 TS tests, Rust tests). Verified on a real machine:
+MVP code for milestones M0–M4 is written. Every area was reviewed and approved by code-review agents. Verified on a real machine:
 the overlay is hidden from capture and keeps its no-focus flags, and loopback capture works.
-Not yet verified, needs real calls and keys: the stealth matrix across Meet, Zoom, Teams and Discord, live Deepgram and LLM latency, and the feedback quality eval.
-M5 (updater, signing, history polish) is still to do.
+Not yet verified, needs real calls and keys: the stealth matrix across Meet, Zoom, Teams and Discord, live Deepgram and LLM latency, and feedback quality.
+M5 (updater, signing) is still to do.

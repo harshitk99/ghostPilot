@@ -5,7 +5,6 @@ import { session as engineSession } from '@/engine/session';
 import { isTauri } from '@/lib/native';
 import { useCards } from '@/stores/cards';
 import { useSession } from '@/stores/session';
-import { useFiles } from '@/stores/files';
 import type { Feedback, Speaker } from '@/shared/types';
 
 let timers: ReturnType<typeof setTimeout>[] = [];
@@ -48,17 +47,16 @@ function stream(
   qid: string,
   question: string,
   answer: string,
-  sources: { fileName: string; page: number | null }[],
   firstTokenMs = 640,
 ): number {
   const cards = () => useCards.getState();
   at(t0, () => cards().startSuggestion({ id: qid, text: question }));
   const words = answer.split(' ');
   const s0 = t0 + firstTokenMs;
-  at(s0, () => cards().setTimings(qid, { firstTokenMs, provider: 'groq', model: 'llama-3.3-70b-versatile' }));
+  at(s0, () => cards().setTimings(qid, { firstTokenMs, provider: 'groq', model: 'openai/gpt-oss-120b' }));
   words.forEach((_, i) => at(s0 + i * 55, () => cards().appendSuggestion(qid, words.slice(0, i + 1).join(' '))));
   const done = s0 + words.length * 55 + 80;
-  at(done, () => cards().finishSuggestion(qid, sources, { doneMs: done - t0 }));
+  at(done, () => cards().finishSuggestion(qid, { doneMs: done - t0 }));
   return done;
 }
 
@@ -68,22 +66,11 @@ function feedbackAt(t: number, qid: string, question: string, reply: string, fb:
   );
 }
 
-const DEMO_FILE_PREFIX = 'demo:';
 let demoActive = false;
-
-function seedFiles() {
-  const f = useFiles.getState();
-  if (f.files.length > 0) return;
-  f.setFiles(([
-    { id: 1, path: 'C:/Docs/security-overview.pdf', name: 'security-overview.pdf', hash: 'a', size: 482_113, kind: 'pdf', indexedAt: Date.now(), chunkCount: 38 },
-    { id: 2, path: 'C:/Docs/pricing-2025.docx', name: 'pricing-2025.docx', hash: 'b', size: 61_204, kind: 'docx', indexedAt: Date.now(), chunkCount: 12 },
-    { id: 3, path: 'C:/Docs/call-notes.md', name: 'call-notes.md', hash: 'c', size: 3_870, kind: 'md', indexedAt: Date.now(), chunkCount: 3 },
-  ] as const).map((x) => ({ ...x, path: DEMO_FILE_PREFIX + x.path })));
-}
 
 /**
  * Start the scripted demo (clears previous demo state). Returns a stop function.
- * Never runs inside Tauri: it would fake stealth status, files and session status.
+ * Never runs inside Tauri: it would fake stealth status and session status.
  */
 export function runDemo(): () => void {
   if (isTauri()) return () => {};
@@ -91,7 +78,6 @@ export function runDemo(): () => void {
   clearTimers();
   useCards.getState().clear();
   useSession.getState().reset();
-  seedFiles();
   const s = useSession.getState();
   s.setStealth({ protected: true, supported: true, windowsBuild: 22631 });
   s.setStatus('starting');
@@ -118,10 +104,6 @@ export function runDemo(): () => void {
     'demo-q1',
     q1,
     'Our SOC 2 Type II report is already available. It covers April 2024 to March 2025, and I can send it today under NDA along with the bridge letter for the months since.',
-    [
-      { fileName: 'security-overview.pdf', page: 3 },
-      { fileName: 'call-notes.md', page: null },
-    ],
   );
   const r1 = 'Yeah, we finished the SOC 2 audit last year, so I can send the report over this week.';
   t = speak(t + 1200, 'B', r1);
@@ -130,7 +112,6 @@ export function runDemo(): () => void {
     youSaid: 'We finished the SOC 2 audit last year and can send it this week.',
     issue: 'It is a Type II report and you can send it today under NDA; the bridge letter covers the gap.',
     better: 'Our SOC 2 Type II report is ready. I will send it today under NDA, with the bridge letter.',
-    source: 'security-overview.pdf p.3',
   });
 
   const q2 = 'Got it. And does the pilot include single sign-on?';
@@ -140,7 +121,6 @@ export function runDemo(): () => void {
     'demo-q2',
     q2,
     'Yes. SSO with Okta or Azure AD is included in the pilot at no extra cost, and SCIM provisioning comes with the annual plan.',
-    [{ fileName: 'pricing-2025.docx', page: 2 }],
     580,
   );
   const r2 = 'Yes, SSO with Okta or Azure AD is included in the pilot, and SCIM comes with the annual plan.';
@@ -150,14 +130,11 @@ export function runDemo(): () => void {
     youSaid: 'SSO is included in the pilot; SCIM with the annual plan.',
     issue: '',
     better: '',
-    source: 'pricing-2025.docx p.2',
   });
 
   const q3 = 'And what uptime do you commit to?';
   t = speak(t + 2400, 'A', q3);
-  t = stream(t + 150, 'demo-q3', q3, 'We commit to 99.9% monthly uptime with service credits, and the last twelve months ran at 99.97%.', [
-    { fileName: 'security-overview.pdf', page: 7 },
-  ], 710);
+  t = stream(t + 150, 'demo-q3', q3, 'We commit to 99.9% monthly uptime with service credits, and the last twelve months ran at 99.97%.', 710);
   const r3 = 'We guarantee 99.99% uptime, every month.';
   t = speak(t + 1000, 'B', r3);
   feedbackAt(t + 900, 'demo-q3', q3, r3, {
@@ -165,7 +142,6 @@ export function runDemo(): () => void {
     youSaid: 'We guarantee 99.99% uptime every month.',
     issue: 'The SLA is 99.9% monthly with service credits, not 99.99%.',
     better: 'To correct myself: our SLA is 99.9% monthly, and we have run at 99.97% this year.',
-    source: 'security-overview.pdf p.7',
   });
 
   return stopDemo;
@@ -181,7 +157,7 @@ function haltDemo(): void {
   s.setLevel('B', 0);
 }
 
-/** Full teardown: undo everything the demo wrote (status, stealth, cards, demo files). No-op if never started. */
+/** Full teardown: undo everything the demo wrote (status, stealth, cards). No-op if never started. */
 export function stopDemo(): void {
   clearTimers();
   if (!demoActive) return;
@@ -189,8 +165,6 @@ export function stopDemo(): void {
   useSession.getState().reset();
   useSession.getState().setStealth(null);
   useCards.getState().clear();
-  const files = useFiles.getState();
-  files.setFiles(files.files.filter((f) => !f.path.startsWith(DEMO_FILE_PREFIX)));
 }
 
 let typedSeq = 0;
@@ -214,9 +188,7 @@ export const demoSession: SessionApi = {
     const q = text.trim();
     if (!q) return;
     const id = `demo-typed-${++typedSeq}`;
-    stream(0, id, q, 'Based on your files: the pilot runs for 30 days with up to 50 seats, and the contract converts to annual billing only if both sides agree.', [
-      { fileName: 'pricing-2025.docx', page: 4 },
-    ], 520);
+    stream(0, id, q, 'The pilot runs for 30 days with up to 50 seats, and the contract converts to annual billing only if both sides agree.', 520);
   },
   answerLast: () => {
     const last = [...useSession.getState().turns].reverse().find((t) => t.speaker === 'A');

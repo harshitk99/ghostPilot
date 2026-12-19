@@ -1,13 +1,13 @@
 'use client';
+import { AnswerText } from '@/components/overlay/answer-text';
 import type { SuggestionCard as SuggestionCardData } from '@/shared/types';
-import { SourceChip } from '@/components/overlay/source-chip';
-import { cn, sourceLabel } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 function Caret() {
   return <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] animate-pulse bg-sky-300 align-[-0.15em]" />;
 }
 
-/** Streaming answer suggestion (§5.1): question small above, caret while streaming, sources + latency when done. */
+/** Streaming answer suggestion (§5.1): question small above, caret while streaming, latency when known. */
 export function SuggestionCard({ card, latest = false }: { card: SuggestionCardData; latest?: boolean }) {
   const streaming = card.status === 'pending' || card.status === 'streaming';
   const { firstTokenMs, provider, speculative } = card.timings;
@@ -42,7 +42,7 @@ export function SuggestionCard({ card, latest = false }: { card: SuggestionCardD
           </span>
         ) : (
           <>
-            {card.text}
+            <AnswerText text={card.text} />
             {streaming && <Caret />}
           </>
         )}
@@ -52,14 +52,9 @@ export function SuggestionCard({ card, latest = false }: { card: SuggestionCardD
         <p className="mt-1.5 text-[11.5px] text-red-300">Could not get an answer{card.error ? `: ${card.error}` : '.'}</p>
       )}
 
-      {(card.status === 'done' || firstTokenMs != null) && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {card.status === 'done' && card.sources.map((s, i) => <SourceChip key={i} label={sourceLabel(s)} />)}
-          {firstTokenMs != null && (
-            <span className="ml-auto text-[10px] tabular-nums text-zinc-500">
-              {Math.round(firstTokenMs)} ms{provider ? ` · ${provider}` : ''}
-            </span>
-          )}
+      {firstTokenMs != null && (
+        <div className="mt-2 text-right text-[10px] tabular-nums text-zinc-500">
+          {Math.round(firstTokenMs)} ms{provider ? ` · ${provider}` : ''}
         </div>
       )}
     </article>

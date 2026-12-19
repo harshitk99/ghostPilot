@@ -100,7 +100,7 @@ export function createGroqWhisperStream(opts: GroqWhisperOptions): SttStream {
     const form = new FormData();
     form.append('file', new Blob([encodeWav(samples)], { type: 'audio/wav' }), 'audio.wav');
     form.append('model', opts.model ?? GROQ_WHISPER_MODEL);
-    form.append('language', language);
+    if (language !== 'multi') form.append('language', language); // multi: let Whisper detect it
     form.append('response_format', 'json');
     form.append('temperature', '0');
     try {

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { FeedbackCard as FeedbackCardData, Verdict } from '@/shared/types';
 import { Badge } from '@/components/ui/badge';
-import { SourceChip } from '@/components/overlay/source-chip';
 import { cn } from '@/lib/utils';
 
 /** DECISIONS.md R3: compact card that auto-collapses after 8 s. */
@@ -17,7 +16,7 @@ const VERDICT: Record<Verdict, { label: string; box: string; accent: string }> =
 
 /** Feedback on B's reply (§5.2). Green pill for good; amber/red card with a better line otherwise. */
 export function FeedbackCard({ card }: { card: FeedbackCardData }) {
-  const { verdict, youSaid, issue, better, source } = card.feedback;
+  const { verdict, youSaid, issue, better } = card.feedback;
   const v = VERDICT[verdict];
   const [collapsed, setCollapsed] = useState(false);
   const hovered = useRef(false);
@@ -36,7 +35,6 @@ export function FeedbackCard({ card }: { card: FeedbackCardData }) {
     return (
       <div className="flex items-center gap-2 px-1">
         <Badge variant="good">{v.label}</Badge>
-        {source && <SourceChip label={source} className="border-transparent bg-transparent text-zinc-500" />}
       </div>
     );
   }
@@ -100,11 +98,6 @@ export function FeedbackCard({ card }: { card: FeedbackCardData }) {
           <span className={cn('font-semibold', v.accent)}>Better: </span>
           {better}
         </p>
-      )}
-      {source && (
-        <div className="mt-2">
-          <SourceChip label={source} />
-        </div>
       )}
     </article>
   );

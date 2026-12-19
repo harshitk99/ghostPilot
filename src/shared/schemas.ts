@@ -6,16 +6,8 @@ export const FeedbackSchema = z.object({
   youSaid: z.string().describe("Short quote or paraphrase of B's key claim, at most 35 words"),
   issue: z.string().describe("What is missing or wrong, at most 35 words. Empty string when verdict is 'good'"),
   better: z.string().describe('One line B could say now, at most 35 words. Empty string when verdict is good'),
-  source: z.string().nullable().describe('"file name p.N" of a supporting file chunk, or null'),
 });
 export type FeedbackOutput = z.infer<typeof FeedbackSchema>;
-
-export const SummarySchema = z.object({
-  keyPoints: z.array(z.string()).max(5),
-  decisions: z.array(z.string()),
-  todos: z.array(z.object({ task: z.string(), owner: z.string().nullable() })),
-  followUps: z.array(z.object({ question: z.string(), reason: z.string() })),
-});
 
 export const ProviderId = z.enum(['groq', 'google', 'anthropic', 'openai']);
 export type ProviderId = z.infer<typeof ProviderId>;
@@ -41,11 +33,12 @@ export const SettingsSchema = z.object({
     model: z.string(),
     endpointingMs: z.number().int(),
     utteranceEndMs: z.number().int(),
+    /** speech inside one window is one question (X6) */
+    questionWindowMs: z.number().int().min(2000).max(15000),
   }),
   llm: z.object({
     live: ModelRef,
     fallback: ModelRef,
-    summary: ModelRef,
     firstTokenTimeoutMs: z.number().int(),
   }),
   audio: z.object({
@@ -62,17 +55,23 @@ export const SettingsSchema = z.object({
     opacity: z.number().min(0.3).max(1),
     clickThrough: z.boolean(),
   }),
-  privacy: z.object({ saveTranscripts: z.boolean(), showConsentReminder: z.boolean() }),
+  privacy: z.object({ showConsentReminder: z.boolean() }),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  stt: { provider: 'deepgram', language: 'en-IN', model: 'nova-3', endpointingMs: 300, utteranceEndMs: 1000 },
+  stt: {
+    provider: 'deepgram',
+    language: 'multi',
+    model: 'nova-3',
+    endpointingMs: 300,
+    utteranceEndMs: 1000,
+    questionWindowMs: 5000,
+  },
   llm: {
-    live: { provider: 'groq', model: 'llama-3.3-70b-versatile' },
+    live: { provider: 'groq', model: 'openai/gpt-oss-120b' },
     fallback: { provider: 'google', model: 'gemini-flash-latest' },
-    summary: { provider: 'google', model: 'gemini-pro-latest' },
     firstTokenTimeoutMs: 1500,
   },
   audio: { mode: 'dual' },
@@ -86,5 +85,5 @@ export const DEFAULT_SETTINGS: Settings = {
     panic: 'CommandOrControl+Alt+Q',
   },
   overlay: { opacity: 0.92, clickThrough: false },
-  privacy: { saveTranscripts: true, showConsentReminder: true },
+  privacy: { showConsentReminder: true },
 };

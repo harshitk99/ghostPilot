@@ -1,4 +1,4 @@
-// Domain types shared by the engine, the UI stores and the DB layer.
+// Domain types shared by the engine and the UI stores.
 // Owned by the root coordinator: change only with a note in DECISIONS.md.
 
 /** A = the other people on the call (system audio / loopback). B = the user (mic). */
@@ -37,27 +37,18 @@ export interface Question {
   turnId?: string;
   source: QuestionSource;
   askedAtMs: number;
+  /** the rules weren't sure: the model may reply SKIP, and then no card is shown (X6) */
+  maybe?: boolean;
+  /** the end of a longer spoken problem: work through all of it (X7) */
+  long?: boolean;
+  /** id of the earlier question this is a fuller version of (X7) */
+  replaces?: string;
 }
 
 export interface QaPair {
   question: Question;
   reply: Turn;
   suggestedAnswer?: string;
-}
-
-export interface KnowledgeChunk {
-  id: number;
-  fileId: number;
-  fileName: string;
-  page: number | null;
-  text: string;
-  /** bm25 score, lower is better */
-  score: number;
-}
-
-export interface SourceRef {
-  fileName: string;
-  page: number | null;
 }
 
 export type Verdict = 'good' | 'improve' | 'wrong';
@@ -67,12 +58,10 @@ export interface Feedback {
   youSaid: string;
   issue: string;
   better: string;
-  source: string | null;
 }
 
 export interface AnswerTimings {
   /** all values are ms since the question's turn closed (or typed) */
-  retrievalMs?: number;
   firstTokenMs?: number;
   doneMs?: number;
   provider?: string;
@@ -87,7 +76,6 @@ export interface SuggestionCard {
   question: string;
   text: string;
   status: CardStatus;
-  sources: SourceRef[];
   timings: AnswerTimings;
   error?: string;
 }
@@ -98,24 +86,6 @@ export interface FeedbackCard {
   reply: string;
   feedback: Feedback;
   createdAtMs: number;
-}
-
-export interface SessionSummary {
-  keyPoints: string[];
-  decisions: string[];
-  todos: { task: string; owner: string | null }[];
-  followUps: { question: string; reason: string }[];
-}
-
-export interface IndexedFile {
-  id: number;
-  path: string;
-  name: string;
-  hash: string;
-  size: number;
-  kind: 'pdf' | 'docx' | 'txt' | 'md';
-  indexedAt: number;
-  chunkCount: number;
 }
 
 export type SessionStatus = 'idle' | 'starting' | 'listening' | 'paused' | 'stopping' | 'error';

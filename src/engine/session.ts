@@ -5,13 +5,15 @@
 // the same base as AudioFrame.tMs and Deepgram timestamps, so Question.askedAtMs, the copilot's
 // 30 s staleness check and the turn manager's 60 s QA window all compare like with like.
 
-import type { Feedback, QaPair, Question, Speaker, Turn } from '@/shared/types';
-import type { Repo, SttStream } from './contracts';
+import type { Question, Speaker, Turn } from '@/shared/types';
+import type { SttStream } from './contracts';
 import type { Settings } from '@/shared/schemas';
 import type { LlmRouterInstance } from './llm/router';
 import type { CopilotInstance } from './copilot';
 import type { SpeculationHandle } from './copilot/answer';
-import type { TurnManager, QuestionDetector } from './contracts';
+import type { TurnManager, QuestionDetector, QuestionWindowEvents } from './contracts';
+import type { QuestionWindow } from './turns/questionWindow';
+import type { ProblemChain, ResolvedQuestion } from './turns/problemChain';
 import type { AudioIn } from './audio/audioIn';
 
 export interface SessionApi {
@@ -29,58 +31,8 @@ export interface SessionApi {
 }
 
 const uid = (): string => crypto.randomUUID();
+/** Metadata only: `next dev` writes the console to disk, so call text goes to the in-memory Activity panel instead. */
 const log = (msg: string, data?: Record<string, unknown>) => console.debug(`[session] ${msg}`, data ?? '');
-
-/* ------------------------------------------------------------------ */
-/* Long-lived services (DB, knowledge) shared by every session         */
-/* ------------------------------------------------------------------ */
-
-interface Services {
-  repo: Repo;
-  knowledge: import('./knowledge').KnowledgeServiceWithStatus;
-}
-let servicesP: Promise<Services> | null = null;
-
-/** Lazily opens the DB and the knowledge service (Tauri only). */
-export function getServices(): Promise<Services> {
-  servicesP ??= (async () => {
-    const [{ openTauriDb }, { readFileBytes }, { createRepo }, { createKnowledgeService, parseAndChunk }, { createWorkerParser }] =
-      await Promise.all([
-        import('@/lib/tauri-sql'),
-        import('@/lib/tauri-files'),
-        import('./db/queries'),
-        import('./knowledge'),
-        import('./knowledge/worker-client'),
-      ]);
-    const db = await openTauriDb();
-    let parseInWorker: typeof parseAndChunk | undefined;
-    try {
-      const worker = new Worker(new URL('./knowledge/ingest.worker.ts', import.meta.url), { type: 'module' });
-      const viaWorker = createWorkerParser(worker);
-      let broken = false;
-      // If the worker script fails to load (or dies), fall back to in-process parsing instead of hanging.
-      parseInWorker = async (name, kind, bytes) => {
-        if (broken) return parseAndChunk(name, kind, bytes);
-        try {
-          return await viaWorker(name, kind, bytes);
-        } catch (err) {
-          if (!String(err).includes('ingest worker failed')) throw err;
-          broken = true;
-          log('ingest worker failed, parsing in-process', { err: String(err) });
-          return parseAndChunk(name, kind, bytes);
-        }
-      };
-    } catch (err) {
-      log('ingest worker unavailable, parsing in-process', { err: String(err) });
-    }
-    return {
-      repo: createRepo(db),
-      knowledge: createKnowledgeService({ db, readFile: readFileBytes, parseInWorker }),
-    };
-  })();
-  servicesP.catch(() => (servicesP = null));
-  return servicesP;
-}
 
 /* ------------------------------------------------------------------ */
 /* Per-session engine                                                  */
@@ -88,7 +40,8 @@ export function getServices(): Promise<Services> {
 
 interface Core {
   sessionId: string;
-  persisted: boolean;
+  /** a real call (audio + turns), as opposed to a text core for typed questions */
+  live: boolean;
   /** clock base; reset right before audio starts so session ms ≈ audio ms */
   t0: number;
   /** total ms spent paused (frames are dropped while paused, so the audio clock stops) */
@@ -101,13 +54,14 @@ interface Core {
   detector: QuestionDetector;
   turns: TurnManager;
   copilot: CopilotInstance;
-  repo: Repo | null;
   streams: Partial<Record<Speaker, SttStream>>;
   audioIn: AudioIn | null;
   paused: boolean;
   spec: SpeculationHandle | null;
-  pairs: { pair: QaPair; feedback: Feedback | null }[];
-  questions: Map<string, Question>;
+  window: QuestionWindow;
+  chain: ProblemChain;
+  /** model calls started for the open question window */
+  drafts: number;
   unsubs: (() => void)[];
 }
 
@@ -118,25 +72,37 @@ let generation = 0;
 let textCoreP: Promise<Core> | null = null;
 
 async function stores() {
-  const [{ useSession }, { useCards }, { useSettings }] = await Promise.all([
+  const [{ useSession }, { useCards }, { useSettings }, { useActivity }] = await Promise.all([
     import('@/stores/session'),
     import('@/stores/cards'),
     import('@/stores/settings'),
+    import('@/stores/activity'),
   ]);
-  return { useSession, useCards, useSettings };
+  return { useSession, useCards, useSettings, useActivity };
 }
 
-async function buildCore(persist: boolean): Promise<Core> {
-  const [{ fetch: tauriFetch }, { native }, { createLlmRouter }, { createCopilot }, { createTurnManager }, { createQuestionDetector }, s] =
-    await Promise.all([
-      import('@tauri-apps/plugin-http'),
-      import('@/lib/native'),
-      import('./llm/router'),
-      import('./copilot'),
-      import('./turns/turnManager'),
-      import('./turns/questionDetector'),
-      stores(),
-    ]);
+async function buildCore(live: boolean): Promise<Core> {
+  const [
+    { fetch: tauriFetch },
+    { native },
+    { createLlmRouter },
+    { createCopilot },
+    { createTurnManager },
+    { createQuestionDetector },
+    { createQuestionWindow },
+    { createProblemChain },
+    s,
+  ] = await Promise.all([
+    import('@tauri-apps/plugin-http'),
+    import('@/lib/native'),
+    import('./llm/router'),
+    import('./copilot'),
+    import('./turns/turnManager'),
+    import('./turns/questionDetector'),
+    import('./turns/questionWindow'),
+    import('./turns/problemChain'),
+    stores(),
+  ]);
   const settings = s.useSettings.getState().settings;
   const sessionId = uid();
   // Session clock = wall ms since t0 minus paused time. This tracks the audio clock (ms of audio sent to STT),
@@ -147,37 +113,43 @@ async function buildCore(persist: boolean): Promise<Core> {
     return t - clock.t0 - clock.pausedTotal - (clock.pausedAt !== null ? t - clock.pausedAt : 0);
   };
   const fetch = tauriFetch as typeof globalThis.fetch;
-
-  const services = await getServices().catch((err) => {
-    log('services unavailable', { err: String(err) });
-    return null;
-  });
-  const repo = persist && services && settings.privacy.saveTranscripts ? services.repo : null;
-  const knowledge = services?.knowledge ?? { search: async () => [] };
+  const activity = s.useActivity.getState();
+  /** console (metadata) + Activity panel, for the steps that explain why there is or isn't an answer */
+  const trace = (msg: string, data?: Record<string, unknown>) => {
+    log(msg, data);
+    const d = data ?? {};
+    if (msg === 'llm.first_token') activity.add('model', `${d.model}: first word after ${d.firstTokenMs} ms`);
+    else if (msg === 'llm.attempt_failed')
+      activity.add(
+        'error',
+        `${d.model} failed${d.failover ? ', trying the fallback' : ''}`,
+        String(d.reason),
+      );
+    else if (msg === 'llm.no_key') activity.add('error', `No API key for ${d.provider}`);
+    else if (msg === 'answer.skipped') activity.add('ignored', 'The model found no question in that');
+    else if (msg === 'answer.dropped_stale') activity.add('ignored', 'Dropped a question older than 30 s');
+  };
 
   const router = createLlmRouter({
     live: settings.llm.live,
     fallback: settings.llm.fallback,
-    summary: settings.llm.summary,
     firstTokenTimeoutMs: settings.llm.firstTokenTimeoutMs,
     getKey: (p) => native.secretGet(p),
     fetch,
-    log,
+    log: trace,
   });
-  const detector = createQuestionDetector({ yesNo: (p, t, sig) => router.yesNo(p, t, sig) });
+  const detector = createQuestionDetector();
   const turns = createTurnManager({ sessionId, now });
   const copilot = createCopilot({
     router,
-    knowledge,
     turns,
-    repo: repo ?? undefined,
     now,
     features: () => s.useSettings.getState().settings.features,
   });
 
   const c: Core = {
     sessionId,
-    persisted: !!repo,
+    live,
     get t0() {
       return clock.t0;
     },
@@ -203,13 +175,13 @@ async function buildCore(persist: boolean): Promise<Core> {
     detector,
     turns,
     copilot,
-    repo,
     streams: {},
     audioIn: null,
     paused: false,
     spec: null,
-    pairs: [],
-    questions: new Map(),
+    window: createQuestionWindow({ windowMs: settings.stt.questionWindowMs }),
+    chain: createProblemChain((t) => detector.classify(t)),
+    drafts: 0,
     unsubs: [],
   };
 
@@ -217,13 +189,21 @@ async function buildCore(persist: boolean): Promise<Core> {
   const cards = s.useCards.getState();
   c.unsubs.push(
     copilot.on('answerStart', ({ question, speculative }) => cards.startSuggestion(question, speculative)),
+    copilot.on('questionUpdated', ({ questionId, text }) => cards.setQuestion(questionId, text)),
+    copilot.on('prompt', ({ system, prompt }) =>
+      activity.add('prompt', `Sent to ${settings.llm.live.model}`, `SYSTEM\n${system}\n\nPROMPT\n${prompt}`),
+    ),
     copilot.on('answerToken', ({ questionId, text }) => cards.appendSuggestion(questionId, text)),
-    copilot.on('answerDone', ({ questionId, sources, timings }) => cards.finishSuggestion(questionId, sources, timings)),
-    copilot.on('answerError', ({ questionId, message }) => cards.failSuggestion(questionId, message)),
+    copilot.on('answerDone', ({ questionId, text, timings }) => {
+      cards.finishSuggestion(questionId, timings);
+      activity.add('answer', `Answer from ${timings.provider ?? 'model'}`, text);
+    }),
+    copilot.on('answerError', ({ questionId, message }) => {
+      cards.failSuggestion(questionId, message);
+      activity.add('error', 'No answer', message);
+    }),
     copilot.on('answerCancelled', ({ questionId }) => cards.cancelSuggestion(questionId)),
     copilot.on('feedback', ({ pair, feedback }) => {
-      const rec = c.pairs.find((p) => p.pair.question.id === pair.question.id);
-      if (rec) rec.feedback = feedback;
       cards.addFeedback({
         questionId: pair.question.id,
         question: pair.question.text,
@@ -232,7 +212,7 @@ async function buildCore(persist: boolean): Promise<Core> {
         createdAtMs: Date.now(),
       });
     }),
-    copilot.on('log', ({ msg, data }) => log(msg, data)),
+    copilot.on('log', ({ msg, data }) => trace(msg, data)),
   );
 
   /* key changes from the settings window invalidate the router's key cache */
@@ -252,66 +232,131 @@ function wireTurns(c: Core, s: Awaited<ReturnType<typeof stores>>) {
   c.unsubs.push(
     c.turns.on('partial', ({ speaker, text }) => sess.setPartial(speaker, text)),
 
-    // speech_final pause on A: start the answer early (DECISIONS X1)
-    c.turns.on('endpoint', ({ speaker, text }) => {
-      if (speaker !== 'A' || c.paused) return;
-      const f = features();
-      if (!f.answerSuggestions || !f.speculativeStart) return;
-      if (!c.detector.looksLikeQuestion(text) && c.detector.classify(text) !== true) return;
-      const h = c.copilot.speculate(c.sessionId, text);
-      if (h) c.spec = h;
+    // A's speech goes into question windows; B starting to reply ends the open one (X6)
+    c.turns.on('heard', (seg) => {
+      if (c.paused || c.stopping) return;
+      if (seg.speaker === 'A') c.window.ingest(seg);
+      else if (seg.isFinal && seg.text.trim().split(/\s+/).length >= 3) c.window.replyStarted(seg.startMs);
+    }),
+    c.window.on('draft', (w) => onDraft(c, w, features)),
+    c.window.on('close', (w) => {
+      onWindowClose(c, s, w, features);
+      // keep the transcript moving even if the provider never reports the end of the utterance
+      c.turns.utteranceEnd('A', w.endMs);
     }),
 
     c.turns.on('turnClosed', (turn) => {
       sess.addTurn(turn);
       sess.setPartial(turn.speaker, '');
-      if (c.repo) void c.repo.saveTurn(turn).catch((e) => log('saveTurn failed', { e: String(e) }));
-      if (turn.speaker === 'A') void onATurn(c, turn, features);
+      s.useActivity.getState().add('heard', `${turn.speaker}: ${turn.text}`);
     }),
 
     c.turns.on('qaPair', (pair) => {
-      c.pairs.push({ pair, feedback: null });
       if (features().feedback) void c.copilot.feedback(pair);
     }),
   );
 }
 
-async function onATurn(c: Core, turn: Turn, features: () => Settings['features']) {
-  if (c.stopping) return;
-  const spec = c.spec;
+/** model calls per window; after that the final text is asked once, when the window closes */
+const MAX_DRAFTS = 2;
+
+/** The window is still open: let the model start on what was said so far. */
+function onDraft(c: Core, w: QuestionWindowEvents['draft'], features: () => Settings['features']) {
+  const f = features();
+  if (c.stopping || !f.answerSuggestions || !f.speculativeStart) return;
+  // one more when A goes silent: that text is most likely complete
+  if (c.drafts >= MAX_DRAFTS + (w.pause ? 1 : 0)) return;
+  const r = c.chain.resolve(w);
+  if (r.verdict === false) return;
+  // more details for a question that already has an answer: wait until A pauses
+  if (r.replaces && !w.pause) return;
+  const h = c.copilot.speculate(c.sessionId, r.text, askOptions(r));
+  if (!h) return;
+  if (h.question.id !== c.spec?.question.id) c.drafts++;
+  c.spec = h;
+}
+
+const askOptions = (r: ResolvedQuestion): Pick<Question, 'maybe' | 'long' | 'replaces'> => ({
+  ...(r.verdict === 'unsure' ? { maybe: true } : {}),
+  ...(r.long ? { long: true } : {}),
+  ...(r.replaces ? { replaces: r.replaces } : {}),
+});
+
+/** The window is over: keep the draft if it answers the final text, otherwise ask now. */
+function onWindowClose(
+  c: Core,
+  s: Awaited<ReturnType<typeof stores>>,
+  w: QuestionWindowEvents['close'],
+  features: () => Settings['features'],
+) {
+  const { spec, drafts } = c;
   c.spec = null;
-  if (spec && spec.confirm(turn.text)) {
+  c.drafts = 0;
+  if (c.stopping) return;
+  const activity = s.useActivity.getState();
+  const r = c.chain.resolve(w);
+  const { text, verdict } = r;
+  log('question window', {
+    verdict,
+    words: w.text.split(/\s+/).length,
+    drafts,
+    continues: w.continues,
+    cut: w.cut,
+    long: r.long,
+    extended: r.replaces !== undefined,
+  });
+  if (verdict === false) {
+    spec?.cancel();
+    c.chain.commit(w, r);
+    activity.add('ignored', `Not a question: ${text}`);
+    return;
+  }
+  if (w.unfinished && !w.cut && features().answerSuggestions) {
+    // the rest of this sentence is on its way: ask once, with all of it (the draft's card stays up until then)
+    c.spec = spec;
+    c.chain.commit(w, r);
+    return;
+  }
+  const label = r.replaces ? 'Question with more details' : verdict === true ? 'Question' : 'Maybe a question';
+  activity.add('question', `${label}: ${text}`);
+  if (!features().answerSuggestions) {
+    // still register questions so feedback can pair B's reply
+    c.chain.commit(w, r);
+    if (verdict === true) c.turns.registerQuestion(mkQuestion(c, text, 'detected', undefined, w.endMs));
+    return;
+  }
+  if (verdict === 'unsure' && spec?.skipped(text)) {
+    c.chain.commit(w, r);
+    return;
+  }
+  if (r.replaces) c.copilot.dismiss(r.replaces);
+  if (spec?.confirm(text)) {
+    c.chain.commit(w, r, spec.question.id);
     // Register only after a successful confirm (a failed one must not leave a phantom question to pair with).
     // If the answer already finished, confirm() called setSuggestedAnswer before registration, so pass the text
     // from the card; if it is still streaming, the copilot sets it on the registered question when done.
-    const q: Question = { ...spec.question, text: turn.text, turnId: turn.id };
-    const card = (await import('@/stores/cards')).useCards.getState().suggestions[q.id];
-    c.questions.set(q.id, q);
-    c.turns.registerQuestion(q, card?.status === 'done' ? card.text : undefined);
-    if (c.repo) void c.repo.saveQuestion(q).catch((e) => log('saveQuestion failed', { e: String(e) }));
+    const card = s.useCards.getState().suggestions[spec.question.id];
+    // A 'maybe' without a card can still turn out to be no question: leave it out of the feedback pairs.
+    if (verdict === true || card) {
+      const askedAtMs = Math.min(spec.question.askedAtMs, w.endMs);
+      c.turns.registerQuestion({ ...spec.question, text, askedAtMs }, card?.status === 'done' ? card.text : undefined);
+    }
     return;
   }
-  if (!features().answerSuggestions) {
-    // still register questions so feedback can pair B's reply
-    const verdict = c.detector.classify(turn.text);
-    if (verdict === true) registerQuestion(c, mkQuestion(c, turn.text, 'detected', turn.id, turn.endMs));
-    return;
-  }
-  const decision = await c.detector.detect(turn.text);
-  if (!decision.isQuestion || c.stopping) return;
-  const q = mkQuestion(c, turn.text, 'detected', turn.id, turn.endMs);
-  registerQuestion(c, q);
+  const q: Question = { ...mkQuestion(c, text, 'detected', undefined, w.endMs), ...askOptions(r) };
+  c.chain.commit(w, r, q.id);
+  if (!q.maybe) c.turns.registerQuestion(q);
   c.copilot.answer(q);
 }
 
-function mkQuestion(c: Core, text: string, source: Question['source'], turnId?: string, atMs?: number): Question {
+function mkQuestion(
+  c: Core,
+  text: string,
+  source: Question['source'],
+  turnId?: string,
+  atMs?: number,
+): Question {
   return { id: uid(), sessionId: c.sessionId, text, turnId, source, askedAtMs: atMs ?? c.now() };
-}
-
-function registerQuestion(c: Core, q: Question) {
-  c.questions.set(q.id, q);
-  c.turns.registerQuestion(q);
-  if (c.repo) void c.repo.saveQuestion(q).catch((e) => log('saveQuestion failed', { e: String(e) }));
 }
 
 async function startAudio(c: Core, s: Awaited<ReturnType<typeof stores>>) {
@@ -335,14 +380,24 @@ async function startAudio(c: Core, s: Awaited<ReturnType<typeof stores>>) {
         utteranceEndMs: stt.utteranceEndMs,
         getKey: () => native.secretGet('deepgram'),
       },
-      { fetch: tauriFetch as typeof globalThis.fetch, getGroqKey: () => native.secretGet('groq'), sessionNowMs: c.now },
+      {
+        fetch: tauriFetch as typeof globalThis.fetch,
+        getGroqKey: () => native.secretGet('groq'),
+        sessionNowMs: c.now,
+      },
     );
     c.unsubs.push(
       stream.on('segment', (seg) => c.turns.ingest(seg)),
-      stream.on('utteranceEnd', ({ speaker: sp, lastWordEndMs }) => c.turns.utteranceEnd(sp, lastWordEndMs)),
-      stream.on('status', ({ speaker: sp, state }) => sess.setSttState(sp, state === 'fallback' ? 'open' : state)),
+      stream.on('utteranceEnd', ({ speaker: sp, lastWordEndMs }) => {
+        c.turns.utteranceEnd(sp, lastWordEndMs);
+        if (sp === 'A' && !c.paused) c.window.silence();
+      }),
+      stream.on('status', ({ speaker: sp, state }) =>
+        sess.setSttState(sp, state === 'fallback' ? 'open' : state),
+      ),
       stream.on('error', ({ speaker: sp, message }) => {
         log('stt error', { sp, message });
+        s.useActivity.getState().add('error', `Speech-to-text (${sp})`, message);
         sess.setSttState(sp, 'error');
       }),
     );
@@ -354,7 +409,10 @@ async function startAudio(c: Core, s: Awaited<ReturnType<typeof stores>>) {
   c.audioIn = audioIn;
   c.unsubs.push(audioIn.on('level', ({ speaker, rms }) => sess.setLevel(speaker, rms)));
 
-  const unErr = await native.on('audio:error', ({ message }) => log('audio error', { message }));
+  const unErr = await native.on('audio:error', ({ message }) => {
+    log('audio error', { message });
+    s.useActivity.getState().add('error', 'Audio', message);
+  });
   const unStop = await native.on('audio:stopped', ({ reason }) => {
     if (reason === 'error' || reason === 'device-lost') sess.setStatus('error', `Audio stopped: ${reason}`);
   });
@@ -367,31 +425,22 @@ async function startAudio(c: Core, s: Awaited<ReturnType<typeof stores>>) {
   });
 }
 
-async function teardown(c: Core, summarize: boolean) {
+async function teardown(c: Core) {
   c.stopping = true;
+  c.window.reset();
+  c.chain.reset();
   const { native } = await import('@/lib/native');
   await native.audioStop().catch(() => undefined);
   c.audioIn?.flush();
   c.audioIn?.dispose();
   c.spec?.cancel();
   // close STT first so words still in flight arrive, then close open turns so the last utterance reaches
-  // the DB and the summary (no answers are started: stopping=true)
+  // the transcript ticker (no answers are started: stopping=true)
   await Promise.all(Object.values(c.streams).map((st) => st!.close().catch(() => undefined)));
   c.turns.utteranceEnd('A', Number.MAX_SAFE_INTEGER);
   c.turns.utteranceEnd('B', Number.MAX_SAFE_INTEGER);
   c.copilot.cancelAll();
 
-  let summary = null;
-  if (summarize && c.persisted) {
-    const all = c.turns.recent(Number.MAX_SAFE_INTEGER);
-    if (all.length > 0) {
-      summary = await c.copilot.summary(all, c.pairs).catch((e) => {
-        log('summary failed', { e: String(e) });
-        return null;
-      });
-    }
-  }
-  if (c.repo) await c.repo.endSession(c.sessionId, Date.now(), summary).catch(() => undefined);
   for (const u of c.unsubs) {
     try {
       u();
@@ -407,7 +456,7 @@ async function teardown(c: Core, summarize: boolean) {
 /* Public facade                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Core for typed questions outside a live session (no audio, nothing persisted). One at a time. */
+/** Core for typed questions outside a live session (no audio). One at a time. */
 function ensureTextCore(): Promise<Core> {
   if (core) return Promise.resolve(core);
   textCoreP ??= buildCore(false).then(
@@ -415,7 +464,7 @@ function ensureTextCore(): Promise<Core> {
       textCoreP = null;
       if (core) {
         // a live session won the race: drop this text core and use the live one
-        await teardown(c, false);
+        await teardown(c);
         return core;
       }
       core = c;
@@ -452,25 +501,25 @@ export const session: SessionApi = {
         if (core) {
           const old = core;
           core = null;
-          await teardown(old, false);
+          await teardown(old);
         }
         if (cancelled()) return;
         const { native } = await import('@/lib/native');
         native.stealthStatus().then(sess.setStealth, () => sess.setStealth(null));
         s.useCards.getState().clear();
+        s.useActivity.getState().clear();
         c = await buildCore(true);
         if (cancelled()) throw new CancelledStart();
         core = c;
-        if (c.repo) await c.repo.createSession(c.sessionId, Date.now());
-        if (cancelled()) throw new CancelledStart();
         wireTurns(c, s);
         await startAudio(c, s);
         if (cancelled()) throw new CancelledStart();
         sess.setStatus('listening');
+        log('session started');
       } catch (err) {
         if (c) {
           if (core === c) core = null;
-          await teardown(c, false).catch(() => undefined);
+          await teardown(c).catch(() => undefined);
         }
         if (err instanceof CancelledStart || cancelled()) {
           sess.setStatus('idle');
@@ -494,7 +543,8 @@ export const session: SessionApi = {
       return;
     }
     sess.setStatus('stopping');
-    await teardown(c, true);
+    log('session stopped');
+    await teardown(c);
     sess.setPartial('A', '');
     sess.setPartial('B', '');
     sess.setStatus('idle');
@@ -511,6 +561,9 @@ export const session: SessionApi = {
       c.audioIn.flush();
       c.spec?.cancel();
       c.spec = null;
+      c.window.reset();
+      c.chain.reset();
+      c.drafts = 0;
     } else if (c.pausedAt !== null) {
       c.pausedTotal += performance.now() - c.pausedAt;
       c.pausedAt = null;
@@ -523,7 +576,7 @@ export const session: SessionApi = {
     if (!t) return;
     const run = (c: Core) => {
       const q = mkQuestion(c, t, 'typed');
-      if (c.persisted) registerQuestion(c, q);
+      if (c.live) c.turns.registerQuestion(q);
       c.copilot.answer(q);
     };
     // during start(), wait for the live core instead of racing it with a text core
@@ -534,10 +587,17 @@ export const session: SessionApi = {
   answerLast() {
     const c = core;
     if (!c) return;
+    // what A is saying right now wins over the last closed turn
+    const current = c.window.take();
+    c.chain.reset();
+    c.spec?.cancel();
+    c.spec = null;
+    c.drafts = 0;
     const last = c.turns.lastTurn('A');
-    if (!last) return;
-    const q = mkQuestion(c, last.text, 'answer-last', last.id);
-    registerQuestion(c, q);
+    const text = current || last?.text;
+    if (!text) return;
+    const q = mkQuestion(c, text, 'answer-last', current ? undefined : last?.id);
+    c.turns.registerQuestion(q);
     c.copilot.answer(q);
   },
 
@@ -560,8 +620,9 @@ export const session: SessionApi = {
     const s = await stores();
     const c = core;
     core = null;
-    if (c) await teardown(c, false);
+    if (c) await teardown(c);
     s.useCards.getState().clear();
+    s.useActivity.getState().clear();
     s.useSession.getState().setStatus('idle');
   },
 

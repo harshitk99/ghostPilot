@@ -1,19 +1,19 @@
 // useOverlayUi — local overlay UI state (not engine-owned).
-// Actions: openTyping(), closeTyping(), setFilesOpen(open)
+// Actions: openTyping(), closeTyping(), toggleActivity()
 import { create } from 'zustand';
 
 export interface OverlayUiState {
   typingOpen: boolean;
-  filesOpen: boolean;
+  activityOpen: boolean;
   openTyping: () => void;
   closeTyping: () => void;
-  setFilesOpen: (open: boolean) => void;
+  toggleActivity: () => void;
 }
 
 export const useOverlayUi = create<OverlayUiState>()((set) => ({
   typingOpen: false,
-  filesOpen: false,
+  activityOpen: false,
   openTyping: () => set({ typingOpen: true }),
   closeTyping: () => set({ typingOpen: false }),
-  setFilesOpen: (filesOpen) => set({ filesOpen }),
+  toggleActivity: () => set((s) => ({ activityOpen: !s.activityOpen })),
 }));
