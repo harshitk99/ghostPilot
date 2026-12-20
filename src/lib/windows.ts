@@ -115,6 +115,18 @@ export async function toggleOverlayVisibility(): Promise<void> {
   else await win.show();
 }
 
+/** Show the overlay if it is hidden, without taking focus. */
+export async function showOverlay(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const win = getCurrentWindow();
+    if (!(await win.isVisible())) await win.show();
+  } catch (err) {
+    console.warn('[windows] show overlay failed', err);
+  }
+}
+
 export async function setClickThrough(enabled: boolean): Promise<void> {
   if (!isTauri()) return;
   try {

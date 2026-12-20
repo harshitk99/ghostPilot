@@ -101,7 +101,7 @@ The MVP does five things well on Windows: stay hidden, hear both sides, answer A
 
 - Embeddings / vector search.
 
-- Screenshot or OCR features, code sidebar, auto-typing.
+- Code sidebar, auto-typing. (Reading slides and documents on screen was added later for work calls, see DECISIONS X8.)
 
 - Per-person speaker diarization inside A's stream (A is "everyone else").
 

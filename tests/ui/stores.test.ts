@@ -169,7 +169,7 @@ describe('hotkey helpers', () => {
 
   it('maps each default hotkey to its action', () => {
     const map = buildHotkeyMap(DEFAULT_SETTINGS.hotkeys);
-    expect(map.size).toBe(6);
+    expect(map.size).toBe(7);
     expect(map.get('commandorcontrol+alt+q')).toBe('panic');
   });
 });
@@ -214,13 +214,28 @@ describe('parseSettings salvage', () => {
 });
 
 describe('planHotkeys', () => {
+  it('a saved shortcut that uses the new screen keys keeps working', () => {
+    const { map, errors } = planHotkeys({ ...DEFAULT_SETTINGS.hotkeys, panic: 'CommandOrControl+Alt+S' });
+    expect(map.get('commandorcontrol+alt+s')).toBe('panic');
+    expect(errors.readScreen).toMatch(/Same keys/);
+  });
+
+  it('settings saved before the screen hotkey get its default and keep the rest', () => {
+    const old = structuredClone(DEFAULT_SETTINGS) as unknown as { hotkeys: Record<string, string> };
+    delete old.hotkeys.readScreen;
+    old.hotkeys.answerLast = 'Alt+L';
+    const s = parseSettings(old);
+    expect(s.hotkeys.readScreen).toBe(DEFAULT_SETTINGS.hotkeys.readScreen);
+    expect(s.hotkeys.answerLast).toBe('Alt+L');
+  });
+
   it('reports invalid and duplicate shortcuts', () => {
     const { map, errors } = planHotkeys({
       ...DEFAULT_SETTINGS.hotkeys,
       answerLast: DEFAULT_SETTINGS.hotkeys.toggleOverlay,
       panic: '',
     });
-    expect(map.size).toBe(4);
+    expect(map.size).toBe(5);
     expect(errors.answerLast).toMatch(/Same keys/);
     expect(errors.panic).toMatch(/not a valid/);
     expect(errors.toggleOverlay).toBeUndefined();

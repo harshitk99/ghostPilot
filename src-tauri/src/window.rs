@@ -198,6 +198,18 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> StealthStatus {
     StealthStatus { protected, windows_build, supported: system::stealth_supported(windows_build) }
 }
 
+/// Our visible windows that a screen capture would show (none when capture exclusion works).
+#[cfg(windows)]
+pub fn capturable_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<isize> {
+    all_windows(app)
+        .iter()
+        .filter(|w| w.is_visible().unwrap_or(false))
+        .filter_map(|w| win32::hwnd(w).ok())
+        .filter(|h| !win32::is_excluded_from_capture(*h))
+        .map(|h| h.0 as isize)
+        .collect()
+}
+
 pub fn emit_status<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit("stealth:changed", status(app));
 }

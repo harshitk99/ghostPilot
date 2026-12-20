@@ -16,13 +16,13 @@ Spec: `TECH_DESIGN.md`. Decisions and drafted gaps: `DECISIONS.md` (read before 
 Windows only (10 build 19041+ / 11). Rust toolchain `stable-x86_64-pc-windows-msvc`, VS C++ build tools.
 
 ## Rules
-- Rust stays small: audio capture, window flags, keyring, Windows build check. Everything else is TypeScript.
+- Rust stays small: audio capture, screen text, window flags, keyring, Windows build check. Everything else is TypeScript.
 - Contracts are fixed: `src/shared/types.ts`, `src/shared/native.ts`, `src/shared/schemas.ts`, `src/engine/contracts.ts`.
   Changing one = update both languages + a line in `DECISIONS.md`.
 - Engine modules (`src/engine/**`) never import `@tauri-apps/*`; Tauri things are injected (fetch, key getters). Only `src/lib/**` and `src/engine/session.ts` touch Tauri.
 - Never log API keys. Never write audio or transcripts to disk: there is no database, calls live in memory only (X4).
 - Every engine module has Vitest tests in `tests/engine/`.
-- No interview / exam / proctoring-evasion features (D10).
+- No interview / exam / proctoring-evasion features (D10). The screen hotkey must keep refusing tests and hiring assessments (X8).
 
 ## Multi-agent build protocol
 Each agent reports progress with `node ops/status.mjs <agent-id> --state working --task "..." --progress N --log "..."`

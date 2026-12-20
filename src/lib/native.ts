@@ -10,6 +10,7 @@ import {
   type AudioStartResult,
   type NativeEventName,
   type NativeEvents,
+  type ScreenText,
   type SecretProvider,
   type StealthStatus,
 } from '@/shared/native';
@@ -37,6 +38,8 @@ export const native = {
   windowSetClickThrough: (enabled: boolean) => invoke<void>(Commands.windowSetClickThrough, { enabled }),
   windowSetFocusable: (enabled: boolean) => invoke<void>(Commands.windowSetFocusable, { enabled }),
   stealthStatus: () => invoke<StealthStatus>(Commands.stealthStatus),
+
+  screenReadText: () => invoke<ScreenText>(Commands.screenReadText),
 
   /** emits `secrets:changed` so every window's LLM router drops its cached keys */
   secretSet: async (provider: SecretProvider, value: string) => {

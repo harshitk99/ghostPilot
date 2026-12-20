@@ -1,6 +1,7 @@
 //! GhostPilot native layer: plugins, commands, window setup. Everything else lives in TypeScript.
 
 mod audio;
+mod screen;
 mod secrets;
 mod system;
 mod window;
@@ -73,6 +74,12 @@ fn window_set_focusable(window: tauri::Window, enabled: bool) -> Result<(), Stri
 #[tauri::command]
 fn stealth_status(app: AppHandle) -> StealthStatus {
     window::status(&app)
+}
+
+/// Text on the monitor under the mouse pointer. The picture itself never leaves Rust.
+#[tauri::command]
+async fn screen_read_text(app: AppHandle) -> Result<screen::ScreenText, String> {
+    screen::read_text(app).await
 }
 
 #[tauri::command]
@@ -170,6 +177,7 @@ pub fn run() {
             window_set_click_through,
             window_set_focusable,
             stealth_status,
+            screen_read_text,
             secret_set,
             secret_get,
             secret_delete,

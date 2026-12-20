@@ -37,7 +37,7 @@ export function CardFeed() {
         </p>
         <p className="text-[11.5px] text-zinc-500">
           {formatHotkey(hotkeys.typeQuestion)} to type a question · {formatHotkey(hotkeys.answerLast)} to answer the last
-          thing said
+          thing said · {formatHotkey(hotkeys.readScreen)} to answer what is on your screen
         </p>
       </div>
     );

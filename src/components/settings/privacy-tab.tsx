@@ -34,7 +34,7 @@ export function PrivacyTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Privacy" description="Audio is streamed to the speech provider and never saved. Transcripts and answers are kept in memory only and are gone when you close the app.">
+      <Section title="Privacy" description="Audio is streamed to the speech provider and never saved. Transcripts and answers are kept in memory only and are gone when you close the app. The screen hotkey reads text on your PC: the picture never leaves it, but the text on that monitor is sent to your answer model.">
         <SwitchRow
           id="p-consent"
           label="Consent reminder"

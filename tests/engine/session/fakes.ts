@@ -88,6 +88,9 @@ export interface Env {
   tokens: string[];
   /** the next N streamText calls reject */
   failStreams: number;
+  /** one call per screen hotkey press; the test decides when and what it reads */
+  readScreen: () => Promise<{ text: string; lineCount: number }>;
+  screenReads: number;
 }
 
 export function freshEnv(): Env {
@@ -102,6 +105,8 @@ export function freshEnv(): Env {
     routers: [],
     tokens: ['The deadline ', 'is this ', 'Friday.'],
     failStreams: 0,
+    readScreen: async () => ({ text: '', lineCount: 0 }),
+    screenReads: 0,
   };
 }
 

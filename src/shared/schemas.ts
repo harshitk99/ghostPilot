@@ -22,6 +22,7 @@ export const HotkeysSchema = z.object({
   pauseListening: z.string(),
   toggleClickThrough: z.string(),
   panic: z.string(),
+  readScreen: z.string(),
 });
 export type Hotkeys = z.infer<typeof HotkeysSchema>;
 
@@ -83,6 +84,7 @@ export const DEFAULT_SETTINGS: Settings = {
     pauseListening: 'CommandOrControl+Shift+M',
     toggleClickThrough: 'CommandOrControl+Shift+C',
     panic: 'CommandOrControl+Alt+Q',
+    readScreen: 'CommandOrControl+Alt+S',
   },
   overlay: { opacity: 0.92, clickThrough: false },
   privacy: { showConsentReminder: true },

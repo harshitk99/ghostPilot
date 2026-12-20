@@ -25,6 +25,8 @@ export interface SessionApi {
   askTyped(text: string): void;
   /** answer the last thing A said (Ctrl+Shift+A) */
   answerLast(): void;
+  /** read the monitor under the mouse and answer what it shows (Ctrl+Alt+S); works without a session */
+  askScreen(): void;
   /** panic: hide overlay, stop audio, cancel everything (Ctrl+Alt+Q) */
   panic(): Promise<void>;
   setFeature(name: 'answerSuggestions' | 'feedback', on: boolean): void;
@@ -70,6 +72,14 @@ let starting: Promise<void> | null = null;
 /** bumped by stop()/panic(): a start() in flight sees a different generation and tears itself down */
 let generation = 0;
 let textCoreP: Promise<Core> | null = null;
+/** the screen question being read or answered (X8) */
+let screenAsk: { id: string; text: string | null; cancelled: boolean } | null = null;
+
+/** stop() and panic(): a screen that is still being read must not bring a card back */
+function cancelScreenAsk() {
+  if (screenAsk) screenAsk.cancelled = true;
+  screenAsk = null;
+}
 
 async function stores() {
   const [{ useSession }, { useCards }, { useSettings }, { useActivity }] = await Promise.all([
@@ -456,6 +466,64 @@ async function teardown(c: Core) {
 /* Public facade                                                        */
 /* ------------------------------------------------------------------ */
 
+const SCREEN_TIMEOUT_MS = 10_000;
+
+async function readAndAskScreen(): Promise<void> {
+  // pressed again while the screen is being read: that answer is already coming
+  if (screenAsk?.text === null) return;
+  const before = screenAsk;
+  const ask: NonNullable<typeof screenAsk> = { id: uid(), text: null, cancelled: false };
+  screenAsk = ask;
+  // capture now, before the user moves on; everything else can wait
+  const capture = Promise.race([
+    import('@/lib/native').then(({ native }) => native.screenReadText()),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('reading the screen took too long. Try again.')), SCREEN_TIMEOUT_MS),
+    ),
+  ]);
+  capture.catch(() => undefined);
+  const [s, { EXAM_REFUSAL, hasScreenContent, looksLikeExam, SCREEN_QUESTION }] = await Promise.all([
+    stores(),
+    import('./copilot/screen'),
+  ]);
+  const cards = s.useCards.getState();
+  if (ask.cancelled) return;
+  cards.startSuggestion({ id: ask.id, text: SCREEN_QUESTION });
+  const fail = (message: string) => {
+    if (screenAsk === ask) screenAsk = null;
+    if (ask.cancelled) return cards.cancelSuggestion(ask.id);
+    // start() may have cleared the cards in the meantime
+    if (!s.useCards.getState().suggestions[ask.id]) cards.startSuggestion({ id: ask.id, text: SCREEN_QUESTION });
+    cards.failSuggestion(ask.id, message);
+    s.useActivity.getState().add('error', 'Screen question', message);
+  };
+  try {
+    const { text, lineCount } = await capture;
+    if (ask.cancelled) return cards.cancelSuggestion(ask.id);
+    log('screen read', { lines: lineCount, chars: text.length });
+    if (!hasScreenContent(text)) return fail('no readable text on this screen. Charts and pictures can’t be read.');
+    if (looksLikeExam(text)) return fail(EXAM_REFUSAL);
+    const status = before ? s.useCards.getState().suggestions[before.id]?.status : undefined;
+    const running = status === 'pending' || status === 'streaming';
+    if (before && running && before.text === text) {
+      // same screen, answer still on its way
+      cards.cancelSuggestion(ask.id);
+      screenAsk = before;
+      return;
+    }
+    ask.text = text;
+    s.useActivity.getState().add('question', 'Question from your screen', text);
+    if (starting) await starting;
+    const c = await ensureTextCore();
+    if (ask.cancelled) return cards.cancelSuggestion(ask.id);
+    // a newer screen makes the unfinished answer about the old one useless
+    if (before && running) c.copilot.dismiss(before.id);
+    c.copilot.answer({ ...mkQuestion(c, SCREEN_QUESTION, 'screen'), id: ask.id, screen: text });
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** Core for typed questions outside a live session (no audio). One at a time. */
 function ensureTextCore(): Promise<Core> {
   if (core) return Promise.resolve(core);
@@ -533,6 +601,7 @@ export const session: SessionApi = {
   },
 
   async stop() {
+    cancelScreenAsk();
     await cancelStarting();
     const s = await stores();
     const sess = s.useSession.getState();
@@ -601,7 +670,12 @@ export const session: SessionApi = {
     c.copilot.answer(q);
   },
 
+  askScreen() {
+    void readAndAskScreen();
+  },
+
   async panic() {
+    cancelScreenAsk();
     // hide first: the user wants the overlay gone *now*
     try {
       const { getCurrentWindow } = await import('@tauri-apps/api/window');

@@ -5,6 +5,7 @@ It hears both sides of the call (A = the other people, B = you), suggests a shor
 and after you reply, tells you what you missed and gives a better line.
 
 - **Hidden:** the overlay is excluded from screen shares and recordings (`WDA_EXCLUDEFROMCAPTURE`) and never takes focus from the meeting app.
+- **Reads your screen:** Ctrl+Alt+S reads the text on the monitor under your mouse (slides, docs, errors) and suggests what to say, answering up to 5 questions at once. The picture stays on your PC; the text goes to your answer model. It refuses tests, exams and hiring assessments.
 - **Fast:** Deepgram streaming STT plus a speculative LLM start; target is first words on screen within 1.5 s of A finishing.
 - **Private:** your own API keys stay in Windows Credential Manager. Audio, transcripts and answers are never saved; they live in memory until you close the app.
 - **Consent:** GhostPilot records other people's voices, so tell people on the call. The app shows a reminder at session start.

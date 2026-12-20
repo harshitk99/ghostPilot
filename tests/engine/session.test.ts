@@ -29,6 +29,10 @@ vi.mock('@/lib/native', () => ({
       h.env.audioStop++;
       h.env.onFrame = null;
     }),
+    screenReadText: vi.fn(() => {
+      h.env.screenReads++;
+      return h.env.readScreen();
+    }),
     secretGet: vi.fn(async (p: string) => `fake-${p}-key`),
     stealthStatus: vi.fn(async () => ({ protected: true, windowsBuild: 26200, supported: true })),
     on: vi.fn(async (event: string) => {
@@ -388,5 +392,84 @@ describe('session facade (integration)', () => {
     stream('B').utteranceEnd(6500);
     await vi.waitFor(() => expect(stores.useCards.getState().feedback).toHaveLength(1));
     expect(stores.useCards.getState().feedback[0]!.questionId).toBe(detected.questionId);
+  });
+});
+
+describe('askScreen', () => {
+  const SLIDE = 'Q3 results\nRenewals grew 12%\nWhat should we fund next quarter?';
+  const reads = (text: string) => async () => ({ text, lineCount: text.split('\n').length });
+  const cards = () => Object.values(stores.useCards.getState().suggestions);
+  const sent = () => h.env.routers.flatMap((r) => r.calls.streamText);
+
+  it('answers the screen without a session, also with suggestions off', async () => {
+    await stores.useSettings.getState().update({ features: { answerSuggestions: false } });
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(cards()).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]!.prompt).toContain('Renewals grew 12%');
+  });
+
+  it('never writes the screen text to the console', async () => {
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(JSON.stringify(vi.mocked(console.debug).mock.calls)).not.toContain('Renewals');
+  });
+
+  it('works during a paused call and adds the transcript', async () => {
+    await mod.session.start();
+    stream('A').say('Please look at this slide everyone.', 1000, 3000, true);
+    stream('A').utteranceEnd(3000);
+    await mod.session.togglePause();
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(sent().some((r) => r.prompt.includes('<screen>'))).toBe(true));
+    expect(sent().find((r) => r.prompt.includes('<screen>'))!.prompt).toContain('Please look at this slide');
+  });
+
+  it('repeated presses read and ask once', async () => {
+    let release!: () => void;
+    h.env.readScreen = () => new Promise((r) => (release = () => r({ text: SLIDE, lineCount: 3 })));
+    mod.session.askScreen();
+    mod.session.askScreen();
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(h.env.screenReads).toBe(1));
+    release();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each(['panic', 'stop'] as const)('%s while the screen is being read sends nothing', async (how) => {
+    let release!: () => void;
+    h.env.readScreen = () => new Promise((r) => (release = () => r({ text: SLIDE, lineCount: 3 })));
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(h.env.screenReads).toBe(1));
+    await mod.session[how]();
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent()).toHaveLength(0);
+    expect(cards().filter((c) => c.status !== 'cancelled')).toHaveLength(0);
+  });
+
+  it.each([
+    ['nothing readable', 'OK\n12:30', /no readable text/],
+    ['an exam', 'Question 3 of 20\nTime remaining 12:41\nWhich is a prime number?', /test, exam or hiring/],
+  ])('shows why when the screen holds %s, and sends nothing', async (_n, text, message) => {
+    h.env.readScreen = reads(text);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('error'));
+    expect(cards()[0]!.error).toMatch(message);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('shows a capture error and can be tried again', async () => {
+    h.env.readScreen = () => Promise.reject('This screen is protected');
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.error).toBe('This screen is protected'));
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards().some((c) => c.status === 'done')).toBe(true));
   });
 });

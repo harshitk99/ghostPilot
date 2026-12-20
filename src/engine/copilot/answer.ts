@@ -4,6 +4,7 @@
 // Speculative runs have their own slot, so a new question is drafted while the previous answer still streams (X6).
 import type { AnswerTimings, Question } from '@/shared/types';
 import type { CopilotEvents, LlmRouter, TurnManager } from '../contracts';
+import { buildScreenPrompt } from './screen';
 import { buildAnswerPrompt, isSkip, MAX_EARLIER, maybeSkip, TRANSCRIPT_WINDOW_MS } from './prompts';
 
 export const MAX_QUESTION_AGE_MS = 30_000;
@@ -124,7 +125,8 @@ export class AnswerEngine {
   constructor(private readonly d: AnswerEngineDeps) {}
 
   answer(q: Question): void {
-    if (!this.d.features().answerSuggestions) return;
+    // the screen hotkey is an explicit request: it works with automatic suggestions off
+    if (!this.d.features().answerSuggestions && q.screen === undefined) return;
     if (this.seen.has(q.id)) {
       this.d.log('answer.duplicate', { questionId: q.id });
       return;
@@ -225,6 +227,7 @@ export class AnswerEngine {
 
   /** a confirmed speculative run already answers this question */
   private absorb(q: Question): boolean {
+    if (q.screen !== undefined) return false; // its text is only a label
     const s = this.speculative;
     if (!s || !s.confirmed || !this.usable(s) || s.confirmedAt === null) return false;
     if (this.d.now() - s.confirmedAt > ABSORB_WINDOW_MS) return false;
@@ -307,13 +310,12 @@ export class AnswerEngine {
     if (!q.maybe) this.announce(run);
     let firstTokenAt = 0;
     try {
-      const built = buildAnswerPrompt({
-        question: q.text,
-        transcript: this.d.turns.recent(TRANSCRIPT_WINDOW_MS),
-        earlier: this.earlier.filter((e) => e.id !== q.replaces),
-        maybe: q.maybe,
-        long: q.long,
-      });
+      const transcript = this.d.turns.recent(TRANSCRIPT_WINDOW_MS);
+      const earlier = this.earlier.filter((e) => e.id !== q.replaces);
+      const built =
+        q.screen !== undefined
+          ? buildScreenPrompt({ screen: q.screen, transcript, earlier })
+          : buildAnswerPrompt({ question: q.text, transcript, earlier, maybe: q.maybe, long: q.long });
       this.d.emit('prompt', { questionId: q.id, system: built.system, prompt: built.prompt });
       const res = await this.d.router.streamText({
         system: built.system,
@@ -321,7 +323,7 @@ export class AnswerEngine {
         maxOutputTokens: built.maxOutputTokens,
         signal,
         think: built.think,
-        ...(built.code || built.think ? { minFirstTokenTimeoutMs: SLOW_FIRST_TOKEN_TIMEOUT_MS } : {}),
+        ...(built.code || built.think || q.screen !== undefined ? { minFirstTokenTimeoutMs: SLOW_FIRST_TOKEN_TIMEOUT_MS } : {}),
       });
       firstTokenAt = this.d.now();
       let text = '';

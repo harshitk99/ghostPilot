@@ -7,6 +7,7 @@ import { runFeedback } from './feedback';
 
 export { questionSimilarity, SPECULATIVE_MATCH_THRESHOLD, MAX_QUESTION_AGE_MS, type SpeculateOptions, type SpeculationHandle } from './answer';
 export * from './prompts';
+export * from './screen';
 
 export interface CopilotOptions {
   router: LlmRouter;

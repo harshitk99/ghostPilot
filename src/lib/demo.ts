@@ -190,6 +190,10 @@ export const demoSession: SessionApi = {
     const id = `demo-typed-${++typedSeq}`;
     stream(0, id, q, 'The pilot runs for 30 days with up to 50 seats, and the contract converts to annual billing only if both sides agree.', 520);
   },
+  askScreen: () => {
+    const id = `demo-screen-${++typedSeq}`;
+    stream(0, id, 'From your screen', 'The slide says renewals grew 12% while new sales were flat, so I would ask what drove the renewals.', 640);
+  },
   answerLast: () => {
     const last = [...useSession.getState().turns].reverse().find((t) => t.speaker === 'A');
     demoSession.askTyped(last?.text ?? 'What did they just ask?');

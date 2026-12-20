@@ -27,7 +27,7 @@ export interface Turn {
   endMs: number;
 }
 
-export type QuestionSource = 'detected' | 'typed' | 'answer-last' | 'speculative';
+export type QuestionSource = 'detected' | 'typed' | 'answer-last' | 'speculative' | 'screen';
 
 export interface Question {
   id: string;
@@ -43,6 +43,8 @@ export interface Question {
   long?: boolean;
   /** id of the earlier question this is a fuller version of (X7) */
   replaces?: string;
+  /** text read from the user's monitor (X8); `text` is then only a label */
+  screen?: string;
 }
 
 export interface QaPair {
