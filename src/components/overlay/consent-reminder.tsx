@@ -30,11 +30,11 @@ export function ConsentReminder() {
   };
 
   return (
-    <div className="mx-3 mt-2 rounded-lg border border-sky-400/25 bg-sky-500/10 p-2.5">
+    <div className="mx-3 mt-1 animate-arrive rounded-[10px] bg-fill p-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-sky-300">Let people know</div>
-          <p className="mt-0.5 text-[12.5px] leading-snug text-zinc-100">&ldquo;{CONSENT_LINE}&rdquo;</p>
+          <div className="text-[13px] font-semibold text-label">Let people know</div>
+          <p className="mt-0.5 text-[12.5px] leading-snug text-label-2">&ldquo;{CONSENT_LINE}&rdquo;</p>
         </div>
         <Button size="icon-sm" variant="ghost" onClick={dismiss} aria-label="Dismiss reminder" title="Dismiss">
           <X />
@@ -48,7 +48,7 @@ export function ConsentReminder() {
         <Button
           size="xs"
           variant="ghost"
-          className="text-zinc-400"
+          className="text-label-2"
           onClick={() => {
             dismiss();
             void update({ privacy: { showConsentReminder: false } });

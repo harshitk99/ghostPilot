@@ -1,5 +1,31 @@
 @import 'tailwindcss';
 
+/* Dark only: the overlay is a heads-up panel over other apps, and settings belong to it.
+   Contrast is checked against the lightest surface (cell): every text colour is 4.5:1 or more. */
+@theme {
+  --color-panel: #141417;
+  --color-sidebar: #1a1a1e;
+  --color-cell: #202024;
+  --color-label: #f5f5f7;
+  --color-label-2: #b4b4bc;
+  --color-label-3: #94949e;
+  --color-fill: rgb(255 255 255 / 0.08);
+  --color-fill-strong: rgb(255 255 255 / 0.14);
+  --color-separator: rgb(255 255 255 / 0.09);
+  /* one accent, for controls only; the fill carries white text */
+  --color-accent: #3f9eff;
+  --color-accent-fill: #0974df;
+  --color-accent-text: #6cb6ff;
+
+  --animate-arrive: arrive 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+}
+
 :root {
   color-scheme: dark;
   font-family:
@@ -11,6 +37,7 @@ body {
 }
 body {
   font-size: 13px;
+  color: var(--color-label);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -20,5 +47,42 @@ body {
   scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 ::selection {
-  background: rgb(56 189 248 / 0.35);
+  background: rgb(63 158 255 / 0.4);
+}
+
+/* Background of the overlay; its alpha is the user's opacity setting. */
+.hud {
+  background-color: rgb(20 20 23 / var(--hud-opacity, 0.92));
+}
+/* Content fades out where it meets the toolbar and footer, instead of hitting a line. */
+.scroll-edge {
+  mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .hud {
+    background-color: var(--color-panel);
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --color-label-2: #dcdce2;
+    --color-label-3: #c8c8d0;
+    --color-separator: rgb(255 255 255 / 0.4);
+    --color-fill: rgb(255 255 255 / 0.18);
+    --color-fill-strong: rgb(255 255 255 / 0.28);
+  }
+  .hud {
+    background-color: #000;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: color, background-color, border-color, opacity !important;
+    scale: none !important;
+  }
 }

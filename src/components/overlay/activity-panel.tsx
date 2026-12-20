@@ -4,10 +4,10 @@ import { cn } from '@/lib/utils';
 import { useActivity, type ActivityEntry, type ActivityKind } from '@/stores/activity';
 
 const KIND: Record<ActivityKind, { label: string; className: string }> = {
-  heard: { label: 'Heard', className: 'text-zinc-300' },
-  question: { label: 'Question', className: 'text-sky-300' },
-  ignored: { label: 'Ignored', className: 'text-zinc-500' },
-  prompt: { label: 'Prompt', className: 'text-violet-300' },
+  heard: { label: 'Heard', className: 'text-label-2' },
+  question: { label: 'Question', className: 'text-accent-text' },
+  ignored: { label: 'Ignored', className: 'text-label-3' },
+  prompt: { label: 'Prompt', className: 'text-label-2' },
   model: { label: 'Model', className: 'text-amber-300' },
   answer: { label: 'Answer', className: 'text-emerald-300' },
   error: { label: 'Error', className: 'text-red-300' },
@@ -19,9 +19,9 @@ function Entry({ entry }: { entry: ActivityEntry }) {
   const kind = KIND[entry.kind];
   const head = (
     <>
-      <span className="mr-1.5 tabular-nums text-zinc-600">{time(entry.at)}</span>
+      <span className="mr-1.5 tabular-nums text-label-3">{time(entry.at)}</span>
       <span className={cn('mr-1.5 font-medium', kind.className)}>{kind.label}</span>
-      <span className="break-words text-zinc-300">{entry.title}</span>
+      <span className="break-words text-label-2">{entry.title}</span>
     </>
   );
   if (!entry.detail) return <li className="py-0.5">{head}</li>;
@@ -29,7 +29,7 @@ function Entry({ entry }: { entry: ActivityEntry }) {
     <li className="py-0.5">
       <details>
         <summary className="cursor-pointer">{head}</summary>
-        <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-black/40 p-2 font-mono text-[10.5px] text-zinc-400">
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-black/40 p-2 font-mono text-[10.5px] text-label-2">
           {entry.detail}
         </pre>
       </details>
@@ -50,15 +50,15 @@ export function ActivityPanel() {
   }, [entries]);
 
   return (
-    <section aria-label="Activity" className="border-t border-white/[0.08] px-3 py-2 text-[11px] leading-snug">
-      <div className="mb-1 flex items-center justify-between text-zinc-400">
+    <section aria-label="Activity" className="mx-3 mb-1 rounded-[10px] bg-black/30 px-3 py-2 text-[11.5px] leading-snug">
+      <div className="mb-1 flex items-center justify-between text-label-2">
         <span>Activity (kept in memory only)</span>
-        <button type="button" className="text-zinc-500 hover:text-zinc-300" onClick={clear}>
+        <button type="button" className="text-label-3 hover:text-label-2" onClick={clear}>
           Clear
         </button>
       </div>
       <ul ref={listRef} className="max-h-48 overflow-y-auto">
-        {entries.length === 0 && <li className="text-zinc-500">Nothing yet. Press Start and play some audio.</li>}
+        {entries.length === 0 && <li className="text-label-3">Nothing yet. Press Start and play some audio.</li>}
         {entries.map((e) => (
           <Entry key={e.id} entry={e} />
         ))}

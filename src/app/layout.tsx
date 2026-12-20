@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'GhostPilot' };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
-      <body className="antialiased text-zinc-100">
+      <body className="antialiased text-label">
         {children}
       </body>
     </html>

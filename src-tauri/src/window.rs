@@ -177,7 +177,7 @@ pub fn apply_stealth<R: Runtime>(win: &Window<R>) -> Result<(), String> {
         }
     }
     // Below 19041 WDA_EXCLUDEFROMCAPTURE is not available: keep stealth off and let the UI show a banner.
-    win.set_content_protected(false).map_err(|e| e.to_string())
+    win.set_content_protected(supported).map_err(|e| e.to_string())
 }
 
 fn all_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<Window<R>> {

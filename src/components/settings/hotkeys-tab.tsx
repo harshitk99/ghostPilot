@@ -1,7 +1,7 @@
 'use client';
 import { Button } from '@/components/ui/button';
 import { CommitInput, Row, Section } from '@/components/settings/field';
-import { HOTKEY_ACTIONS, HOTKEY_LABELS, formatHotkey, isValidAccelerator } from '@/lib/hotkeys';
+import { HOTKEY_ACTIONS, HOTKEY_LABELS, formatHotkey, isValidAccelerator, parseHotkey } from '@/lib/hotkeys';
 import { DEFAULT_SETTINGS } from '@/shared/schemas';
 import { useSettings } from '@/stores/settings';
 import { useHotkeyStatus } from '@/stores/hotkeys';
@@ -14,8 +14,7 @@ export function HotkeysTab() {
   return (
     <div className="flex flex-col gap-4">
       <Section
-        title="Hotkeys"
-        description="Global shortcuts, active while the overlay is running. Format: CommandOrControl+Shift+H. Changes apply right away."
+        description="Global shortcuts, active while the overlay is running. Type keys joined with +, like Ctrl+Shift+H. Changes apply right away."
       >
         {HOTKEY_ACTIONS.map((action) => (
           <Row
@@ -32,17 +31,18 @@ export function HotkeysTab() {
             }
           >
             <CommitInput
-              className="w-64 font-mono text-[11.5px]"
+              className="w-44"
               aria-label={HOTKEY_LABELS[action]}
-              value={hotkeys[action]}
-              validate={(v) => {
+              value={formatHotkey(hotkeys[action])}
+              validate={(typed) => {
+                const v = parseHotkey(typed);
                 if (!isValidAccelerator(v)) return 'Use keys joined with +';
                 const clash = HOTKEY_ACTIONS.find(
                   (a) => a !== action && hotkeys[a].toLowerCase() === v.toLowerCase(),
                 );
                 return clash ? `Already used by "${HOTKEY_LABELS[clash]}"` : null;
               }}
-              onCommit={(v) => void update({ hotkeys: { [action]: v } })}
+              onCommit={(v) => void update({ hotkeys: { [action]: parseHotkey(v) } })}
             />
           </Row>
         ))}

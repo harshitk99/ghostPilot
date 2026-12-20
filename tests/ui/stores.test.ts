@@ -3,7 +3,7 @@ import { MAX_TURNS, useSession } from '@/stores/session';
 import { useCards } from '@/stores/cards';
 import { deepMerge, useSettings } from '@/stores/settings';
 import { parseSettings } from '@/lib/settings-store';
-import { buildHotkeyMap, formatHotkey, isValidAccelerator, planHotkeys } from '@/lib/hotkeys';
+import { buildHotkeyMap, formatHotkey, isValidAccelerator, parseHotkey, planHotkeys } from '@/lib/hotkeys';
 import { runDemo, stopDemo } from '@/lib/demo';
 import { DEFAULT_SETTINGS } from '@/shared/schemas';
 import type { Turn } from '@/shared/types';
@@ -162,6 +162,7 @@ describe('useSettings', () => {
 describe('hotkey helpers', () => {
   it('formats and validates accelerators', () => {
     expect(formatHotkey('CommandOrControl+Shift+H')).toBe('Ctrl+Shift+H');
+    expect(parseHotkey('ctrl + Shift+H')).toBe('CommandOrControl+Shift+H');
     expect(isValidAccelerator('CommandOrControl+Shift+Space')).toBe(true);
     expect(isValidAccelerator('Ctrl++')).toBe(false);
     expect(isValidAccelerator('')).toBe(false);

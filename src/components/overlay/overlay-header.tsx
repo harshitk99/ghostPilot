@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StatusDot, STATUS_LABEL } from '@/components/overlay/status-dot';
 import type { SessionApi } from '@/engine/session';
-import { cn, formatDuration } from '@/lib/utils';
+import { formatDuration } from '@/lib/utils';
 import { openSettingsWindow } from '@/lib/windows';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
@@ -25,16 +25,14 @@ function useNow(active: boolean): number {
 
 function LevelMeter({ speaker }: { speaker: Speaker }) {
   const level = useSession((s) => s.levels[speaker]);
-  const color = speaker === 'A' ? 'bg-sky-400' : 'bg-violet-400';
+  const name = speaker === 'A' ? 'Them' : 'You';
   return (
-    <span className="flex items-center gap-1" title={speaker === 'A' ? 'A: system audio (them)' : 'B: microphone (you)'}>
-      <span className={cn('text-[10px] font-semibold', speaker === 'A' ? 'text-sky-300' : 'text-violet-300')}>
-        {speaker}
-      </span>
-      <span className="h-1 w-6 overflow-hidden rounded-full bg-white/10">
+    <span className="flex items-center gap-1" title={speaker === 'A' ? 'Sound from the call' : 'Your microphone'}>
+      <span className="text-[11px] text-label-3">{name}</span>
+      <span className="h-1 w-6 overflow-hidden rounded-full bg-fill-strong">
         <span
-          className={cn('block h-full rounded-full transition-[width] duration-100', color)}
-          style={{ width: `${Math.round(level * 100)}%` }}
+          className="block h-full w-full origin-left rounded-full bg-label-2 transition-transform duration-100"
+          style={{ transform: `scaleX(${level})` }}
         />
       </span>
     </span>
@@ -62,19 +60,15 @@ export function OverlayHeader({ api }: { api: SessionApi }) {
   };
 
   return (
-    <header className="flex flex-col gap-2 border-b border-white/[0.08] px-3 pb-2 pt-2.5">
+    <header className="flex flex-col gap-1.5 px-3 pb-1.5 pt-2.5">
       <div className="flex items-center gap-2" data-tauri-drag-region>
         <StatusDot status={status} />
-        <span className="text-[12px] font-semibold tracking-tight text-zinc-100" data-tauri-drag-region>
+        <span className="text-[13px] font-semibold text-label" data-tauri-drag-region>
           {STATUS_LABEL[status]}
         </span>
-        <span className="font-mono text-[12px] tabular-nums text-zinc-400" data-tauri-drag-region>
-          {elapsed}
+        <span className="text-[12px] tabular-nums text-label-2" data-tauri-drag-region>
+          {startedAt != null && elapsed}
         </span>
-        <div className="ml-1 flex items-center gap-2" data-tauri-drag-region>
-          <LevelMeter speaker="A" />
-          <LevelMeter speaker="B" />
-        </div>
         <div className="ml-auto flex items-center gap-1">
           {live && (
             <Button
@@ -120,23 +114,29 @@ export function OverlayHeader({ api }: { api: SessionApi }) {
           </Button>
         </div>
       </div>
-      <div className="flex items-center gap-4">
-        <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
+      <div className="flex h-6 items-center gap-4">
+        <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-label-2">
           <Switch
             checked={features.answerSuggestions}
             onCheckedChange={(v) => setFeature('answerSuggestions', v)}
             aria-label="Answer suggestions"
           />
-          Answer suggestions
+          Suggestions
         </label>
-        <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
+        <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-label-2">
           <Switch
             checked={features.feedback}
             onCheckedChange={(v) => setFeature('feedback', v)}
             aria-label="Feedback on my answers"
           />
-          Feedback on my answers
+          Feedback
         </label>
+        {live && (
+          <div className="ml-auto flex items-center gap-3">
+            <LevelMeter speaker="A" />
+            <LevelMeter speaker="B" />
+          </div>
+        )}
       </div>
     </header>
   );

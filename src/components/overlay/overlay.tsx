@@ -78,37 +78,36 @@ export function Overlay() {
   const panel = (
     <div
       className={cn(
-        'flex flex-col overflow-hidden rounded-xl border border-white/10 text-zinc-100 shadow-2xl shadow-black/50 backdrop-blur-xl',
+        'flex flex-col overflow-hidden hud rounded-[14px] border border-white/15 text-label inset-shadow-[0_1px_0_rgb(255_255_255/0.08)]',
         tauri ? 'h-full w-full' : 'h-[640px] w-[420px]',
       )}
-      style={{ backgroundColor: `rgba(12, 12, 15, ${opacity})` }}
+      style={{ '--hud-opacity': opacity } as React.CSSProperties}
     >
       <StealthBanner />
       <HotkeyWarning />
       <OverlayHeader api={api} />
       {status === 'error' && (
-        <div className="flex items-start gap-2 border-b border-red-400/20 bg-red-500/10 px-3 py-1.5 text-[12px] text-red-200">
+        <div className="flex items-start gap-2 mx-3 mb-1 rounded-[10px] bg-red-500/15 px-3 py-2 text-[12.5px] text-red-200">
           <AlertTriangle className="mt-px size-3.5 shrink-0" />
           <span>{error ?? 'Something went wrong.'}</span>
         </div>
       )}
       <ConsentReminder />
       <TranscriptTicker />
-      <div className="min-h-0 flex-1 overflow-y-auto border-t border-white/[0.08]">
+      <div className="min-h-0 flex-1 scroll-edge overflow-y-auto">
         <CardFeed />
       </div>
       {activityOpen && <ActivityPanel />}
       <TypeQuestionInput api={api} />
-      <footer className="flex items-center gap-2 border-t border-white/[0.06] px-3 py-1 text-[10.5px] text-zinc-500">
-        <span>{formatHotkey(hotkeys.toggleOverlay)} hide</span>
-        <span aria-hidden>·</span>
-        <span>{formatHotkey(hotkeys.panic)} panic</span>
+      <footer className="flex items-center gap-3 px-3.5 pb-2 pt-1 text-[11px] text-label-3">
+        <span>Hide {formatHotkey(hotkeys.toggleOverlay)}</span>
+        <span>Panic {formatHotkey(hotkeys.panic)}</span>
         {clickThrough && (
           <span className="ml-auto flex items-center gap-1 text-amber-300/90">
             <MousePointerClick className="size-3" /> Click-through on
           </span>
         )}
-        {!tauri && <span className="ml-auto text-zinc-600">Browser demo</span>}
+        {!tauri && <span className="ml-auto text-label-3">Browser demo</span>}
       </footer>
     </div>
   );

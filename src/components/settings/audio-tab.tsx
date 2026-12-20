@@ -40,7 +40,7 @@ export function AudioTab() {
   return (
     <div className="flex flex-col gap-4">
       {!tauri && <DesktopOnlyNote />}
-      <Section title="Audio" description="A is everyone else (system audio). B is you (microphone).">
+      <Section description="GhostPilot hears the call through your PC’s sound, and you through your microphone.">
         <Row label="Capture" hint="Dual hears both sides. Use mic-only or system-only to test one side.">
           <Select
             value={audio.mode}

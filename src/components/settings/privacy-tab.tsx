@@ -34,7 +34,7 @@ export function PrivacyTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Privacy" description="Audio is streamed to the speech provider and never saved. Transcripts and answers are kept in memory only and are gone when you close the app. The screen hotkey reads text on your PC: the picture never leaves it, but the text on that monitor is sent to your answer model.">
+      <Section description="Audio is streamed to the speech provider and never saved. Transcripts and answers are kept in memory only and are gone when you close the app. The screen hotkey reads text on your PC: the picture never leaves it, but the text on that monitor is sent to your answer model.">
         <SwitchRow
           id="p-consent"
           label="Consent reminder"
@@ -46,7 +46,7 @@ export function PrivacyTab() {
 
       <Section title="Delete all data">
         <div className="flex flex-col gap-3 px-3.5 py-3">
-          <p className="text-[12px] leading-snug text-zinc-400">
+          <p className="text-[12px] leading-snug text-label-2">
             Deletes all settings and stored API keys. This can&apos;t be undone.
           </p>
           {state === 'idle' || state === 'done' || state === 'error' ? (
