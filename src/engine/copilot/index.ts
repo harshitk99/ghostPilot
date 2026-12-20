@@ -1,20 +1,17 @@
-// Copilot (engine-copilot): answer flow, speculative start, feedback and summary behind the Copilot contract.
-import type { Feedback, QaPair, SessionSummary, Turn } from '@/shared/types';
-import type { Copilot, CopilotEvents, KnowledgeService, LlmRouter, Repo, TurnManager } from '../contracts';
+// Copilot (engine-copilot): answer flow, speculative start and feedback behind the Copilot contract.
+import type { Feedback, QaPair } from '@/shared/types';
+import type { Copilot, CopilotEvents, LlmRouter, TurnManager } from '../contracts';
 import { TypedEmitter } from '../emitter';
-import { AnswerEngine, type SpeculationHandle } from './answer';
+import { AnswerEngine, type SpeculateOptions, type SpeculationHandle } from './answer';
 import { runFeedback } from './feedback';
-import { runSummary } from './summary';
 
-export { questionSimilarity, SPECULATIVE_MATCH_THRESHOLD, MAX_QUESTION_AGE_MS, type SpeculationHandle } from './answer';
+export { questionSimilarity, SPECULATIVE_MATCH_THRESHOLD, MAX_QUESTION_AGE_MS, type SpeculateOptions, type SpeculationHandle } from './answer';
 export * from './prompts';
+export * from './screen';
 
 export interface CopilotOptions {
   router: LlmRouter;
-  knowledge: Pick<KnowledgeService, 'search'>;
   turns: Pick<TurnManager, 'recent' | 'setSuggestedAnswer'>;
-  /** persistence is best effort: errors are logged, never thrown */
-  repo?: Partial<Repo>;
   /** clock in the same base as Question.askedAtMs (default Date.now) */
   now?: () => number;
   features: () => { answerSuggestions: boolean; feedback: boolean };
@@ -23,7 +20,7 @@ export interface CopilotOptions {
 
 export interface CopilotInstance extends Copilot {
   /** same as Copilot.speculate, plus the provisional question on the handle */
-  speculate(sessionId: string, partial: string): SpeculationHandle | null;
+  speculate(sessionId: string, partial: string, opts?: SpeculateOptions): SpeculationHandle | null;
 }
 
 export function createCopilot(opts: CopilotOptions): CopilotInstance {
@@ -36,9 +33,7 @@ export function createCopilot(opts: CopilotOptions): CopilotInstance {
 
   const engine = new AnswerEngine({
     router: opts.router,
-    knowledge: opts.knowledge,
     turns: opts.turns,
-    repo: opts.repo,
     now,
     features: opts.features,
     genId,
@@ -49,13 +44,14 @@ export function createCopilot(opts: CopilotOptions): CopilotInstance {
   return {
     on: (event, fn) => emitter.on(event, fn),
     answer: (q) => engine.answer(q),
-    speculate: (sessionId, partial) => engine.speculate(sessionId, partial),
+    speculate: (sessionId, partial, opts) => engine.speculate(sessionId, partial, opts),
+    dismiss: (questionId) => engine.dismiss(questionId),
     async feedback(pair: QaPair): Promise<Feedback | null> {
       const controller = new AbortController();
       feedbackControllers.add(controller);
       try {
         return await runFeedback(
-          { router: opts.router, knowledge: opts.knowledge, repo: opts.repo, features: opts.features, emit, log },
+          { router: opts.router, features: opts.features, emit, log },
           pair,
           controller.signal,
         );
@@ -63,8 +59,6 @@ export function createCopilot(opts: CopilotOptions): CopilotInstance {
         feedbackControllers.delete(controller);
       }
     },
-    summary: (turns: Turn[], pairs: { pair: QaPair; feedback: Feedback | null }[]): Promise<SessionSummary> =>
-      runSummary({ router: opts.router, log }, turns, pairs),
     cancelAll() {
       engine.cancelAll();
       for (const c of feedbackControllers) c.abort();

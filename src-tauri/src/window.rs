@@ -165,7 +165,7 @@ mod win32 {
 
 /// Apply stealth to one window: TOOLWINDOW (hidden from Alt-Tab, kept by a subclass) and content
 /// protection. NOACTIVATE comes from `focusable: false` on the overlay (tao keeps it).
-/// Other windows (settings/history) stay focusable because they need keyboard input.
+/// The settings window stays focusable because it needs keyboard input.
 pub fn apply_stealth<R: Runtime>(win: &Window<R>) -> Result<(), String> {
     let supported = system::stealth_supported(system::windows_build());
     #[cfg(windows)]
@@ -177,7 +177,7 @@ pub fn apply_stealth<R: Runtime>(win: &Window<R>) -> Result<(), String> {
         }
     }
     // Below 19041 WDA_EXCLUDEFROMCAPTURE is not available: keep stealth off and let the UI show a banner.
-    win.set_content_protected(supported).map_err(|e| e.to_string())
+    win.set_content_protected(false).map_err(|e| e.to_string())
 }
 
 fn all_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<Window<R>> {
@@ -196,6 +196,18 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> StealthStatus {
         false
     };
     StealthStatus { protected, windows_build, supported: system::stealth_supported(windows_build) }
+}
+
+/// Our visible windows that a screen capture would show (none when capture exclusion works).
+#[cfg(windows)]
+pub fn capturable_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<isize> {
+    all_windows(app)
+        .iter()
+        .filter(|w| w.is_visible().unwrap_or(false))
+        .filter_map(|w| win32::hwnd(w).ok())
+        .filter(|h| !win32::is_excluded_from_capture(*h))
+        .map(|h| h.0 as isize)
+        .collect()
 }
 
 pub fn emit_status<R: Runtime>(app: &AppHandle<R>) {

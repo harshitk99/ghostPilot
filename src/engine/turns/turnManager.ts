@@ -242,6 +242,8 @@ export function createTurnManager(opts: TurnManagerOptions): TurnManager {
         p.interimSeg = text ? seg : null;
         emitPartial(seg.speaker);
       }
+      // last: a listener may close the turn, which must already hold this segment
+      emitter.emit('heard', seg);
     },
 
     utteranceEnd(speaker: Speaker, atMs: number) {

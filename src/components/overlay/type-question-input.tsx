@@ -60,7 +60,7 @@ function TypeQuestionField({ api }: { api: SessionApi }) {
           ref={ref}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Ask about your files or the call"
+          placeholder="Ask anything about the call"
           aria-label="Type a question"
           className="h-9 pr-8 text-[13px]"
           onBlur={() => {

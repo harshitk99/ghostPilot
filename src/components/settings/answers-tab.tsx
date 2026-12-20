@@ -65,7 +65,7 @@ export function AnswersTab() {
         <SwitchRow
           id="f-feedback"
           label="Feedback on my answers"
-          hint="Check your reply against your files and suggest a better line."
+          hint="Check your reply and suggest a better line."
           checked={features.feedback}
           onChange={(v) => void update({ features: { feedback: v } })}
         />
@@ -91,12 +91,6 @@ export function AnswersTab() {
           value={llm.fallback}
           onChange={(fallback) => void update({ llm: { fallback } })}
         />
-        <ModelRow
-          label="Summary"
-          hint="Used once at the end of a session."
-          value={llm.summary}
-          onChange={(summary) => void update({ llm: { summary } })}
-        />
         <Row label="First word timeout" hint="Switch to the fallback model if no words arrive in this time (ms).">
           <CommitInput
             className="w-24 text-right tabular-nums"
@@ -110,7 +104,7 @@ export function AnswersTab() {
       </Section>
 
       <Section title="Speech to text">
-        <Row label="Language" hint="Use Multilingual for mixed Hindi and English (Hinglish).">
+        <Row label="Language" hint="Pick Hinglish if Hindi and English are mixed. Applies at the next Start.">
           <Select
             value={stt.language}
             onValueChange={(v) => void update({ stt: { language: v as typeof stt.language } })}
@@ -121,9 +115,19 @@ export function AnswersTab() {
             <SelectContent>
               <SelectItem value="en-IN">English (India)</SelectItem>
               <SelectItem value="en-US">English (US)</SelectItem>
-              <SelectItem value="multi">Multilingual</SelectItem>
+              <SelectItem value="multi">Hinglish / multilingual</SelectItem>
             </SelectContent>
           </Select>
+        </Row>
+        <Row label="Question window (ms)" hint="Speech inside one window is one question. Thinking starts before it ends.">
+          <CommitInput
+            className="w-24 text-right tabular-nums"
+            inputMode="numeric"
+            aria-label="Question window in ms"
+            value={String(stt.questionWindowMs)}
+            validate={(v) => (/^\d+$/.test(v) && Number(v) >= 2000 && Number(v) <= 15000 ? null : '2000 to 15000')}
+            onCommit={(v) => void update({ stt: { questionWindowMs: Number(v) } })}
+          />
         </Row>
       </Section>
     </div>

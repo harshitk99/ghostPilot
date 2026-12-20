@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { Hotkeys } from '@/shared/schemas';
 import type { SessionApi } from '@/engine/session';
 import { isTauri } from '@/lib/native';
-import { releaseOverlayFocus, setClickThrough, toggleOverlayVisibility } from '@/lib/windows';
+import { releaseOverlayFocus, setClickThrough, showOverlay, toggleOverlayVisibility } from '@/lib/windows';
 import { useSettings } from '@/stores/settings';
 import { useOverlayUi } from '@/stores/overlay-ui';
 import { useHotkeyStatus, type HotkeyErrors } from '@/stores/hotkeys';
@@ -19,6 +19,8 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   pauseListening: 'Pause / resume listening',
   toggleClickThrough: 'Toggle click-through',
   panic: 'Panic: hide everything and stop audio',
+  // last, so that an older shortcut with the same keys keeps working
+  readScreen: 'Answer what is on my screen',
 };
 
 export const HOTKEY_ACTIONS = Object.keys(HOTKEY_LABELS) as HotkeyAction[];
@@ -85,6 +87,10 @@ export function runHotkeyAction(action: HotkeyAction, api: SessionApi): void {
       void setClickThrough(next);
       break;
     }
+    case 'readScreen':
+      void showOverlay(); // a hidden overlay would swallow the answer
+      api.askScreen();
+      break;
     case 'panic':
       useOverlayUi.getState().closeTyping();
       void releaseOverlayFocus();
@@ -114,7 +120,7 @@ async function broadcastErrors(errors: HotkeyErrors): Promise<void> {
 }
 
 /**
- * Register the 6 global hotkeys from settings (Tauri only). Use once, in the overlay window.
+ * Register the global hotkeys from settings (Tauri only). Use once, in the overlay window.
  * Re-registers only when the hotkey strings change (not on every settings write).
  * Registration failures go to useHotkeyStatus and are broadcast to other windows.
  */

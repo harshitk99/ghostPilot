@@ -1,5 +1,5 @@
 // Integration test for the session facade (src/engine/session.ts): fake Rust audio + fake STT + fake LLM router,
-// real TurnManager / QuestionDetector / Copilot / Repo (better-sqlite3 with the real migration) / Zustand stores.
+// real TurnManager / QuestionDetector / Copilot / Zustand stores.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSttStream, FEEDBACK, freshEnv, makeFakeRouter, makeListen, pushFrames, type Env } from './session/fakes';
 
@@ -29,6 +29,10 @@ vi.mock('@/lib/native', () => ({
       h.env.audioStop++;
       h.env.onFrame = null;
     }),
+    screenReadText: vi.fn(() => {
+      h.env.screenReads++;
+      return h.env.readScreen();
+    }),
     secretGet: vi.fn(async (p: string) => `fake-${p}-key`),
     stealthStatus: vi.fn(async () => ({ protected: true, windowsBuild: 26200, supported: true })),
     on: vi.fn(async (event: string) => {
@@ -40,18 +44,6 @@ vi.mock('@/lib/native', () => ({
     }),
   },
 }));
-vi.mock('@/lib/tauri-sql', async () => {
-  const { openTestDb } = await import('./db/sqlite');
-  return {
-    openTauriDb: async () => {
-      const { raw, db } = await openTestDb();
-      h.env.raw = raw;
-      h.env.db = db;
-      return db;
-    },
-  };
-});
-vi.mock('@/lib/tauri-files', () => ({ readFileBytes: async () => new Uint8Array(), pickFiles: async () => [] }));
 vi.mock('@/engine/stt', async () => {
   const { FakeSttStream } = await import('./session/fakes');
   return {
@@ -80,6 +72,7 @@ let stores: {
   useSession: typeof import('@/stores/session').useSession;
   useCards: typeof import('@/stores/cards').useCards;
   useSettings: typeof import('@/stores/settings').useSettings;
+  useActivity: typeof import('@/stores/activity').useActivity;
 };
 
 const stream = (sp: 'A' | 'B'): FakeSttStream => {
@@ -96,17 +89,17 @@ beforeEach(async () => {
   vi.resetModules();
   vi.spyOn(console, 'debug').mockImplementation(() => undefined);
   mod = await import('@/engine/session');
-  const [{ useSession }, { useCards }, { useSettings }] = await Promise.all([
+  const [{ useSession }, { useCards }, { useSettings }, { useActivity }] = await Promise.all([
     import('@/stores/session'),
     import('@/stores/cards'),
     import('@/stores/settings'),
+    import('@/stores/activity'),
   ]);
-  stores = { useSession, useCards, useSettings };
+  stores = { useSession, useCards, useSettings, useActivity };
 });
 
 afterEach(async () => {
   await mod.session.panic().catch(() => undefined);
-  h.env.raw?.close();
   vi.restoreAllMocks();
 });
 
@@ -125,7 +118,7 @@ async function askAndReply(offsetMs = 0) {
 }
 
 describe('session facade (integration)', () => {
-  it('start -> question -> streamed suggestion -> reply -> feedback -> stop persists session + summary', async () => {
+  it('start -> question -> streamed suggestion -> reply -> feedback -> stop closes everything', async () => {
     await mod.session.start();
     expect(stores.useSession.getState().status).toBe('listening');
     expect(h.env.audioStartArgs).toEqual([{ mode: 'dual', micDeviceId: undefined }]);
@@ -164,27 +157,12 @@ describe('session facade (integration)', () => {
     expect(h.env.audioStop).toBeGreaterThan(0);
     expect(h.env.streams.every((s) => s.closed)).toBe(true);
     expect(h.env.listeners.every((l) => l.unlistened)).toBe(true);
-
-    const raw = h.env.raw!;
-    const sessions = raw.prepare('SELECT * FROM sessions').all() as { ended_at: number | null; summary_json: string | null }[];
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0]!.ended_at).not.toBeNull();
-    const summary = JSON.parse(sessions[0]!.summary_json!);
-    expect(summary.keyPoints).toEqual(['Q3 report deadline discussed']);
-    // the improve verdict is merged into follow-ups
-    expect(summary.followUps.map((f: { question: string }) => f.question)).toEqual([q1]);
-    expect(raw.prepare('SELECT COUNT(*) n FROM turns').get()).toEqual({ n: 2 });
-    const qs = raw.prepare('SELECT id, turn_id, source FROM questions').all() as { id: string; turn_id: string | null }[];
-    expect(qs.map((q) => q.id)).toEqual([qid]);
-    expect(raw.prepare('SELECT question_id FROM answers').all()).toEqual([{ question_id: qid }]);
-    expect(raw.prepare('SELECT question_id, verdict FROM feedback').all()).toEqual([{ question_id: qid, verdict: 'improve' }]);
+    expect(h.env.router!.calls.objectPrompts).toHaveLength(1); // feedback only, nothing extra at session end
   });
 
-  // BUG (session.ts:238-240): when the speculative answer finishes before UtteranceEnd (the normal case: fast model,
-  // >= 1 s utterance_end), confirm() commits synchronously -> turns.setSuggestedAnswer() runs BEFORE
-  // registerQuestion(), so the QaPair has no suggestedAnswer, and repo.saveQuestion() from commit() inserts the row
-  // first without turn_id (the later upsert does not update turn_id).
-  it('confirmed speculative answer reaches the QaPair (suggestedAnswer) and the question row keeps turn_id', async () => {
+  // Regression: when the speculative answer finishes before UtteranceEnd (the normal case: fast model), confirm()
+  // commits before registerQuestion(), so the answer text must be passed on registration.
+  it('confirmed speculative answer reaches the QaPair (suggestedAnswer)', async () => {
     await mod.session.start();
     const A = stream('A');
     A.say(q1, 1000, 3000, true);
@@ -195,9 +173,78 @@ describe('session facade (integration)', () => {
     stream('B').utteranceEnd(6500);
     await vi.waitFor(() => expect(stores.useCards.getState().feedback).toHaveLength(1));
     expect(h.env.router!.calls.objectPrompts[0]).toContain('The deadline is this Friday.');
-    await tick();
-    const row = h.env.raw!.prepare('SELECT turn_id FROM questions').get() as { turn_id: string | null };
-    expect(row.turn_id).not.toBeNull();
+  });
+
+  it('logs heard text, prompt and answer in memory, and no call text to the console', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+    await mod.session.start();
+    await askAndReply();
+    const entries = stores.useActivity.getState().entries;
+    const kinds = entries.map((e) => e.kind);
+    for (const k of ['prompt', 'answer', 'question', 'heard']) expect(kinds).toContain(k);
+    expect(entries.find((e) => e.kind === 'prompt')!.detail).toContain(`<question>${q1}</question>`);
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('deadline');
+  });
+
+  it('closes the window by itself after the set time and answers once; then the next question is separate', async () => {
+    await stores.useSettings.getState().update({ stt: { questionWindowMs: 2000 } });
+    await mod.session.start();
+    const A = stream('A');
+    A.say('Write code to', 1000, 1800, true);
+    A.say('reverse a linked list in Python please', 2000, 3500, true);
+    const cards = () => Object.values(stores.useCards.getState().suggestions).filter((c) => c.status === 'done');
+    await vi.waitFor(() => expect(cards()).toHaveLength(1));
+    await vi.waitFor(() => expect(stores.useActivity.getState().entries.some((e) => e.kind === 'question')).toBe(true), 3000);
+    expect(cards()[0]!.question).toBe('Write code to reverse a linked list in Python please');
+    A.say('What is its time complexity?', 9000, 10_500, true);
+    await vi.waitFor(() => expect(cards()).toHaveLength(2));
+    expect(h.env.router!.calls.streamText.at(-1)!.prompt).toContain('<earlier>');
+  });
+
+  it('details after the question are added and the fuller question replaces the first answer', async () => {
+    await stores.useSettings.getState().update({ stt: { questionWindowMs: 2000 } });
+    await mod.session.start();
+    const A = stream('A');
+    const questions = () => stores.useActivity.getState().entries.filter((e) => e.kind === 'question');
+    A.say('How many tickets are left after ten days?', 1000, 3000, true);
+    await vi.waitFor(() => expect(questions()).toHaveLength(1), 4000);
+    A.say('We start with 200 and close 35 every day.', 3500, 6500, true);
+    await vi.waitFor(() => expect(questions()).toHaveLength(2), 4000);
+    const full = 'How many tickets are left after ten days? We start with 200 and close 35 every day.';
+    await vi.waitFor(() => {
+      const shown = Object.values(stores.useCards.getState().suggestions).filter((c) => c.status !== 'cancelled');
+      expect(shown.map((c) => [c.question, c.status])).toEqual([[full, 'done']]);
+    });
+    const last = h.env.router!.calls.streamText.at(-1)!;
+    expect(last).toMatchObject({ think: true });
+    expect(last.prompt).not.toContain('<earlier>');
+  }, 10_000);
+
+  it('a question cut by the hard limit is asked once, with the whole sentence', async () => {
+    await stores.useSettings.getState().update({ features: { speculativeStart: false } });
+    await mod.session.start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const A = stream('A');
+    const partial = (text: string, isFinal: boolean, startMs: number, endMs: number) =>
+      A.emit('segment', { speaker: 'A', text, isFinal, speechFinal: false, startMs, endMs });
+    partial('How many tickets are left if we start with 200', true, 0, 5000);
+    partial('close 35', false, 5000, 8500);
+    await vi.advanceTimersByTimeAsync(9100);
+    expect(h.env.router!.calls.streamText).toHaveLength(0);
+    partial('close 35 a day for ten days?', true, 5000, 10_500);
+    await vi.advanceTimersByTimeAsync(6000);
+    vi.useRealTimers();
+    const calls = h.env.router!.calls.streamText;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.prompt).toContain('<question>How many tickets are left if we start with 200 close 35 a day for ten days?');
+  });
+
+  it('a statement gets no model call', async () => {
+    await mod.session.start();
+    stream('A').say('We shipped the new build yesterday evening.', 1000, 3000, true);
+    stream('B').say('That is really great news.', 4000, 5000, true);
+    expect(h.env.router!.calls.streamText).toHaveLength(0);
+    expect(stores.useActivity.getState().entries.map((e) => e.kind)).toContain('ignored');
   });
 
   it('feature toggles off -> no suggestion and no feedback cards (but turns still flow)', async () => {
@@ -215,23 +262,10 @@ describe('session facade (integration)', () => {
     expect(stores.useCards.getState().order).toEqual([]);
     expect(stores.useCards.getState().feedback).toEqual([]);
     expect(h.env.router!.calls.streamText).toHaveLength(0);
-    expect(h.env.router!.calls.generateObject).toHaveLength(0);
+    expect(h.env.router!.calls.objectPrompts).toHaveLength(0);
   });
 
-  it('saveTranscripts=false persists nothing (no session row, no summary call)', async () => {
-    await stores.useSettings.getState().update({ privacy: { saveTranscripts: false } });
-    await mod.session.start();
-    await askAndReply();
-    await vi.waitFor(() => expect(stores.useCards.getState().feedback).toHaveLength(1));
-    await mod.session.stop();
-    const raw = h.env.raw!;
-    for (const t of ['sessions', 'turns', 'questions', 'answers', 'feedback']) {
-      expect(raw.prepare(`SELECT COUNT(*) n FROM ${t}`).get(), t).toEqual({ n: 0 });
-    }
-    expect(h.env.router!.calls.generateObject).toEqual(['live']); // feedback only, no summary
-  });
-
-  it('typed question with no session: answers via a text core, persists nothing; start() then tears it down', async () => {
+  it('typed question with no session: answers via a text core; start() then tears it down', async () => {
     mod.session.askTyped('  How do I reset my password?  ');
     await vi.waitFor(() => {
       const c = Object.values(stores.useCards.getState().suggestions)[0];
@@ -247,8 +281,6 @@ describe('session facade (integration)', () => {
     // text core's secrets:changed listener was removed
     expect(h.env.listeners.find((l) => l.event === 'secrets:changed')!.unlistened).toBe(true);
     expect(stores.useCards.getState().order).toEqual([]); // cards cleared on start
-    await mod.session.stop();
-    expect(h.env.raw!.prepare('SELECT COUNT(*) n FROM questions').get()).toEqual({ n: 0 });
   });
 
   it('panic hides the window, stops audio, cancels the in-flight answer and clears cards', async () => {
@@ -264,16 +296,6 @@ describe('session facade (integration)', () => {
     expect(stores.useSession.getState().status).toBe('idle');
     await new Promise((r) => setTimeout(r, 20));
     expect(stores.useCards.getState().order).toEqual([]); // nothing re-appears after panic
-    const s = h.env.raw!.prepare('SELECT ended_at, summary_json FROM sessions').get() as { ended_at: number; summary_json: null };
-    expect(s.ended_at).not.toBeNull();
-    expect(s.summary_json).toBeNull();
-  });
-
-  it('Worker is undefined in Node: getServices falls back to in-process parsing', async () => {
-    expect(typeof (globalThis as { Worker?: unknown }).Worker).toBe('undefined');
-    const svc = await mod.getServices();
-    expect(await svc.knowledge.listFiles()).toEqual([]);
-    expect(await svc.knowledge.search('anything')).toEqual([]);
   });
 
   it('start twice concurrently starts once; stop with no session is a no-op', async () => {
@@ -306,9 +328,9 @@ describe('session facade (integration)', () => {
 
   // BUG (session.ts:354-358): askTyped() while start() is in its buildCore await: ensureTextCore() also sees core=null,
   // builds a text core and assigns it AFTER start assigned the live core -> live core orphaned: stop() tears down
-  // only the text core; the live STT sockets stay open and the DB session is never ended.
+  // only the text core; the live STT sockets stay open.
   // Whichever buildCore() resolves last wins `core`; the other core is never torn down (its secrets:changed listener
-  // and router leak; if the text core wins, the live STT sockets also stay open and the session row is never ended).
+  // and router leak; if the text core wins, the live STT sockets also stay open).
   it('askTyped() during start() does not leak or orphan a core', async () => {
     const p = mod.session.start();
     mod.session.askTyped('What is our refund policy?');
@@ -317,8 +339,6 @@ describe('session facade (integration)', () => {
     await mod.session.stop();
     expect(h.env.streams.every((s) => s.closed)).toBe(true);
     expect(h.env.listeners.filter((l) => !l.unlistened).map((l) => l.event)).toEqual([]);
-    const s = h.env.raw!.prepare('SELECT ended_at FROM sessions').get() as { ended_at: number | null };
-    expect(s.ended_at).not.toBeNull();
   });
 
   it('two quick askTyped() calls with no session build one text core', async () => {
@@ -352,8 +372,7 @@ describe('session facade (integration)', () => {
   // Round 2 regression (session.ts:283-293): the speculative question is registered with the TurnManager before
   // confirm(); when confirm() fails (run failed / cancelled / mismatch) it stays registered. Its askedAtMs is the
   // endpoint arrival time, later than turn.endMs used for the detected question, so pair() picks the dead speculative
-  // question: the feedback card goes to a hidden/failed card id, the real question gets none, and saveFeedback hits the
-  // questions FK (the speculative question was never saved).
+  // question: the feedback card goes to a hidden/failed card id, and the real question gets none.
   it('unconfirmed speculation does not steal the QA pair from the detected question', async () => {
     let wall = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => wall);
@@ -361,7 +380,7 @@ describe('session facade (integration)', () => {
     await mod.session.start();
     wall = 3400; // endpoint for audio 1000-3000 arrives 400 ms after the last word
     stream('A').say(q1, 1000, 3000, true);
-    await vi.waitFor(() => expect(Object.values(stores.useCards.getState().suggestions)[0]?.status).toBe('error'));
+    await vi.waitFor(() => expect(Object.values(stores.useCards.getState().suggestions)[0]?.status).toBe('cancelled'));
     wall = 4100;
     stream('A').utteranceEnd(3000);
     await vi.waitFor(() =>
@@ -373,5 +392,84 @@ describe('session facade (integration)', () => {
     stream('B').utteranceEnd(6500);
     await vi.waitFor(() => expect(stores.useCards.getState().feedback).toHaveLength(1));
     expect(stores.useCards.getState().feedback[0]!.questionId).toBe(detected.questionId);
+  });
+});
+
+describe('askScreen', () => {
+  const SLIDE = 'Q3 results\nRenewals grew 12%\nWhat should we fund next quarter?';
+  const reads = (text: string) => async () => ({ text, lineCount: text.split('\n').length });
+  const cards = () => Object.values(stores.useCards.getState().suggestions);
+  const sent = () => h.env.routers.flatMap((r) => r.calls.streamText);
+
+  it('answers the screen without a session, also with suggestions off', async () => {
+    await stores.useSettings.getState().update({ features: { answerSuggestions: false } });
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(cards()).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]!.prompt).toContain('Renewals grew 12%');
+  });
+
+  it('never writes the screen text to the console', async () => {
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(JSON.stringify(vi.mocked(console.debug).mock.calls)).not.toContain('Renewals');
+  });
+
+  it('works during a paused call and adds the transcript', async () => {
+    await mod.session.start();
+    stream('A').say('Please look at this slide everyone.', 1000, 3000, true);
+    stream('A').utteranceEnd(3000);
+    await mod.session.togglePause();
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(sent().some((r) => r.prompt.includes('<screen>'))).toBe(true));
+    expect(sent().find((r) => r.prompt.includes('<screen>'))!.prompt).toContain('Please look at this slide');
+  });
+
+  it('repeated presses read and ask once', async () => {
+    let release!: () => void;
+    h.env.readScreen = () => new Promise((r) => (release = () => r({ text: SLIDE, lineCount: 3 })));
+    mod.session.askScreen();
+    mod.session.askScreen();
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(h.env.screenReads).toBe(1));
+    release();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('done'));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each(['panic', 'stop'] as const)('%s while the screen is being read sends nothing', async (how) => {
+    let release!: () => void;
+    h.env.readScreen = () => new Promise((r) => (release = () => r({ text: SLIDE, lineCount: 3 })));
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(h.env.screenReads).toBe(1));
+    await mod.session[how]();
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent()).toHaveLength(0);
+    expect(cards().filter((c) => c.status !== 'cancelled')).toHaveLength(0);
+  });
+
+  it.each([
+    ['nothing readable', 'OK\n12:30', /no readable text/],
+    ['an exam', 'Question 3 of 20\nTime remaining 12:41\nWhich is a prime number?', /test, exam or hiring/],
+  ])('shows why when the screen holds %s, and sends nothing', async (_n, text, message) => {
+    h.env.readScreen = reads(text);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.status).toBe('error'));
+    expect(cards()[0]!.error).toMatch(message);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('shows a capture error and can be tried again', async () => {
+    h.env.readScreen = () => Promise.reject('This screen is protected');
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards()[0]?.error).toBe('This screen is protected'));
+    h.env.readScreen = reads(SLIDE);
+    mod.session.askScreen();
+    await vi.waitFor(() => expect(cards().some((c) => c.status === 'done')).toBe(true));
   });
 });

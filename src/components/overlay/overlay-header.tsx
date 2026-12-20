@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { History, Keyboard, Pause, Play, Settings, Square } from 'lucide-react';
+import { Keyboard, ListTree, Pause, Play, Settings, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StatusDot, STATUS_LABEL } from '@/components/overlay/status-dot';
 import type { SessionApi } from '@/engine/session';
 import { cn, formatDuration } from '@/lib/utils';
-import { openHistoryWindow, openSettingsWindow } from '@/lib/windows';
+import { openSettingsWindow } from '@/lib/windows';
 import { useSession } from '@/stores/session';
 import { useSettings } from '@/stores/settings';
 import { useOverlayUi } from '@/stores/overlay-ui';
@@ -48,6 +48,8 @@ export function OverlayHeader({ api }: { api: SessionApi }) {
   const features = useSettings((s) => s.settings.features);
   const update = useSettings((s) => s.update);
   const openTyping = useOverlayUi((s) => s.openTyping);
+  const activityOpen = useOverlayUi((s) => s.activityOpen);
+  const toggleActivity = useOverlayUi((s) => s.toggleActivity);
 
   const live = status === 'listening' || status === 'paused';
   const busy = status === 'starting' || status === 'stopping';
@@ -100,11 +102,12 @@ export function OverlayHeader({ api }: { api: SessionApi }) {
           <Button
             size="icon"
             variant="ghost"
-            onClick={() => void openHistoryWindow((href) => router.push(href))}
-            aria-label="History"
-            title="History"
+            onClick={toggleActivity}
+            aria-pressed={activityOpen}
+            aria-label="Activity log"
+            title="Activity log: what was heard, sent and answered"
           >
-            <History />
+            <ListTree />
           </Button>
           <Button
             size="icon"

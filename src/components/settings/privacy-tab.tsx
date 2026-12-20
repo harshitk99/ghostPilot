@@ -6,7 +6,6 @@ import { Section, SwitchRow } from '@/components/settings/field';
 import { PROVIDERS } from '@/components/settings/api-keys-tab';
 import { isTauri, native } from '@/lib/native';
 import { clearSettings } from '@/lib/settings-store';
-import { useHistory } from '@/stores/history';
 import { useSettings } from '@/stores/settings';
 
 type DeleteState = 'idle' | 'confirm' | 'working' | 'done' | 'error';
@@ -21,14 +20,9 @@ export function PrivacyTab() {
     setState('working');
     setError(null);
     try {
-      // 1. database (sessions, transcripts, files, chunks) - wired by the coordinator.
-      // Fail closed in the app: never report success if the database can't be wiped.
-      const wipeDb = useHistory.getState().deleteAllData;
-      if (wipeDb) await wipeDb();
-      else if (isTauri()) throw new Error('Deleting the database is not available yet. Nothing was deleted.');
-      // 2. stored API keys
+      // 1. stored API keys
       if (isTauri()) await Promise.all(PROVIDERS.map((p) => native.secretDelete(p.id).catch(() => {})));
-      // 3. settings
+      // 2. settings
       await clearSettings();
       await useSettings.getState().reset();
       setState('done');
@@ -40,14 +34,7 @@ export function PrivacyTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Privacy" description="Audio is streamed to the speech provider and never saved. Everything else stays on this PC.">
-        <SwitchRow
-          id="p-save"
-          label="Save transcripts"
-          hint="Keep transcripts and summaries in the local history."
-          checked={privacy.saveTranscripts}
-          onChange={(v) => void update({ privacy: { saveTranscripts: v } })}
-        />
+      <Section title="Privacy" description="Audio is streamed to the speech provider and never saved. Transcripts and answers are kept in memory only and are gone when you close the app. The screen hotkey reads text on your PC: the picture never leaves it, but the text on that monitor is sent to your answer model.">
         <SwitchRow
           id="p-consent"
           label="Consent reminder"
@@ -60,8 +47,7 @@ export function PrivacyTab() {
       <Section title="Delete all data">
         <div className="flex flex-col gap-3 px-3.5 py-3">
           <p className="text-[12px] leading-snug text-zinc-400">
-            Deletes the local database (sessions, transcripts, summaries, indexed files), all settings and stored API keys.
-            This can&apos;t be undone.
+            Deletes all settings and stored API keys. This can&apos;t be undone.
           </p>
           {state === 'idle' || state === 'done' || state === 'error' ? (
             <div className="flex items-center gap-3">

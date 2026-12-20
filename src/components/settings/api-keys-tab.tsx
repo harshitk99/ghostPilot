@@ -12,7 +12,7 @@ import type { SecretProvider } from '@/shared/native';
 export const PROVIDERS: { id: SecretProvider; name: string; hint: string }[] = [
   { id: 'deepgram', name: 'Deepgram', hint: 'Live speech-to-text for both sides of the call.' },
   { id: 'groq', name: 'Groq', hint: 'Fast live answers (default model).' },
-  { id: 'google', name: 'Google Gemini', hint: 'Fallback answers and session summaries.' },
+  { id: 'google', name: 'Google Gemini', hint: 'Fallback answers.' },
   { id: 'anthropic', name: 'Anthropic', hint: 'Optional model provider.' },
   { id: 'openai', name: 'OpenAI', hint: 'Optional model provider.' },
 ];

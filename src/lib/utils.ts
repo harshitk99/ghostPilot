@@ -16,11 +16,6 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-/** "file.pdf p.3" style label for a source reference. */
-export function sourceLabel(src: { fileName: string; page: number | null }): string {
-  return src.page != null ? `${src.fileName} p.${src.page}` : src.fileName;
-}
-
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;

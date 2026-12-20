@@ -1,14 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_TURNS, useSession } from '@/stores/session';
 import { useCards } from '@/stores/cards';
-import { useFiles } from '@/stores/files';
 import { deepMerge, useSettings } from '@/stores/settings';
-import { mockHistoryLoader, useHistory } from '@/stores/history';
 import { parseSettings } from '@/lib/settings-store';
 import { buildHotkeyMap, formatHotkey, isValidAccelerator, planHotkeys } from '@/lib/hotkeys';
 import { runDemo, stopDemo } from '@/lib/demo';
 import { DEFAULT_SETTINGS } from '@/shared/schemas';
-import type { IndexedFile, Turn } from '@/shared/types';
+import type { Turn } from '@/shared/types';
 
 const turn = (i: number, speaker: 'A' | 'B' = 'A'): Turn => ({
   id: `t${i}`,
@@ -78,10 +76,9 @@ describe('useCards', () => {
     c.setTimings('q1', { firstTokenMs: 420 });
     c.appendSuggestion('q1', 'Next week');
     expect(useCards.getState().suggestions.q1).toMatchObject({ status: 'streaming', text: 'Next week' });
-    c.finishSuggestion('q1', [{ fileName: 'a.pdf', page: 3 }], { doneMs: 900, provider: 'groq' });
+    c.finishSuggestion('q1', { doneMs: 900, provider: 'groq' });
     const card = useCards.getState().suggestions.q1!;
     expect(card.status).toBe('done');
-    expect(card.sources).toEqual([{ fileName: 'a.pdf', page: 3 }]);
     expect(card.timings).toEqual({ speculative: true, firstTokenMs: 420, doneMs: 900, provider: 'groq' });
     expect(useCards.getState().order).toEqual(['q1']);
   });
@@ -106,7 +103,7 @@ describe('useCards', () => {
       questionId: 'q9',
       question: 'q',
       reply: 'r',
-      feedback: { verdict, youSaid: 'x', issue: '', better: '', source: null },
+      feedback: { verdict, youSaid: 'x', issue: '', better: '' },
       createdAtMs: 1,
     });
     c.addFeedback(fb('wrong'));
@@ -124,45 +121,6 @@ describe('useCards', () => {
     expect(order[0]).toBe('q10');
     expect(Object.keys(suggestions)).toHaveLength(30);
     expect(suggestions.q0).toBeUndefined();
-  });
-});
-
-describe('useFiles', () => {
-  const file = (path: string, chunkCount = 1): IndexedFile => ({
-    id: 1,
-    path,
-    name: path,
-    hash: 'h',
-    size: 10,
-    kind: 'txt',
-    indexedAt: 0,
-    chunkCount,
-  });
-  beforeEach(() => useFiles.setState({ files: [], indexing: {}, errors: {}, onAddFiles: null, onRemoveFile: null }));
-
-  it('tracks indexing -> upsert -> remove', () => {
-    const f = useFiles.getState();
-    f.setIndexing('a.txt', 'indexing');
-    expect(useFiles.getState().indexing).toEqual({ 'a.txt': 'indexing' });
-    f.upsertFile(file('a.txt'));
-    f.upsertFile(file('a.txt', 5));
-    expect(useFiles.getState().files).toHaveLength(1);
-    expect(useFiles.getState().files[0]?.chunkCount).toBe(5);
-    expect(useFiles.getState().indexing).toEqual({});
-    f.setIndexing('b.pdf', 'error', 'bad pdf');
-    expect(useFiles.getState().errors['b.pdf']).toBe('bad pdf');
-    f.removeFile('a.txt');
-    f.setIndexing('b.pdf', null);
-    expect(useFiles.getState()).toMatchObject({ files: [], indexing: {}, errors: {} });
-  });
-
-  it('setHandlers only replaces given handlers', async () => {
-    let added = 0;
-    useFiles.getState().setHandlers({ onAddFiles: async () => void added++ });
-    useFiles.getState().setHandlers({ onRemoveFile: async () => {} });
-    await useFiles.getState().onAddFiles?.();
-    expect(added).toBe(1);
-    expect(useFiles.getState().onRemoveFile).toBeTypeOf('function');
   });
 });
 
@@ -201,21 +159,6 @@ describe('useSettings', () => {
   });
 });
 
-describe('useHistory', () => {
-  it('loads mock data newest first and reports loader errors', async () => {
-    useHistory.getState().setLoader(mockHistoryLoader);
-    await useHistory.getState().load();
-    const { entries } = useHistory.getState();
-    expect(entries.length).toBeGreaterThan(0);
-    expect(entries[0]!.startedAt).toBeGreaterThanOrEqual(entries.at(-1)!.startedAt);
-    useHistory.getState().setLoader(async () => {
-      throw new Error('db closed');
-    });
-    await useHistory.getState().load();
-    expect(useHistory.getState().error).toBe('db closed');
-  });
-});
-
 describe('hotkey helpers', () => {
   it('formats and validates accelerators', () => {
     expect(formatHotkey('CommandOrControl+Shift+H')).toBe('Ctrl+Shift+H');
@@ -226,7 +169,7 @@ describe('hotkey helpers', () => {
 
   it('maps each default hotkey to its action', () => {
     const map = buildHotkeyMap(DEFAULT_SETTINGS.hotkeys);
-    expect(map.size).toBe(6);
+    expect(map.size).toBe(7);
     expect(map.get('commandorcontrol+alt+q')).toBe('panic');
   });
 });
@@ -246,21 +189,53 @@ describe('parseSettings salvage', () => {
   });
 
   it('fills missing sections/fields from defaults and drops unknown keys', () => {
-    const out = parseSettings({ version: 1, privacy: { saveTranscripts: false }, junk: 1 });
-    expect(out.privacy).toEqual({ saveTranscripts: false, showConsentReminder: true });
+    const out = parseSettings({ version: 1, privacy: { showConsentReminder: false }, junk: 1 });
+    expect(out.privacy).toEqual({ showConsentReminder: false });
     expect(out.stt).toEqual(DEFAULT_SETTINGS.stt);
     expect('junk' in out).toBe(false);
+  });
+
+  it('replaces a live model the provider has shut down, and leaves other choices alone', () => {
+    const llm = { ...DEFAULT_SETTINGS.llm, live: { provider: 'groq', model: 'llama-3.3-70b-versatile' } };
+    expect(parseSettings({ ...DEFAULT_SETTINGS, llm }).llm.live).toEqual({ provider: 'groq', model: 'openai/gpt-oss-120b' });
+    const own = { ...DEFAULT_SETTINGS.llm, live: { provider: 'openai', model: 'my-model' } };
+    expect(parseSettings({ ...DEFAULT_SETTINGS, llm: own }).llm.live).toEqual(own.live);
+  });
+
+  it('loads settings saved before history was removed, keeping the rest', () => {
+    const out = parseSettings({
+      ...DEFAULT_SETTINGS,
+      llm: { ...DEFAULT_SETTINGS.llm, firstTokenTimeoutMs: 2000, summary: { provider: 'google', model: 'x' } },
+      privacy: { saveTranscripts: true, showConsentReminder: false },
+    });
+    expect(out.llm).toEqual({ ...DEFAULT_SETTINGS.llm, firstTokenTimeoutMs: 2000 });
+    expect(out.privacy).toEqual({ showConsentReminder: false });
   });
 });
 
 describe('planHotkeys', () => {
+  it('a saved shortcut that uses the new screen keys keeps working', () => {
+    const { map, errors } = planHotkeys({ ...DEFAULT_SETTINGS.hotkeys, panic: 'CommandOrControl+Alt+S' });
+    expect(map.get('commandorcontrol+alt+s')).toBe('panic');
+    expect(errors.readScreen).toMatch(/Same keys/);
+  });
+
+  it('settings saved before the screen hotkey get its default and keep the rest', () => {
+    const old = structuredClone(DEFAULT_SETTINGS) as unknown as { hotkeys: Record<string, string> };
+    delete old.hotkeys.readScreen;
+    old.hotkeys.answerLast = 'Alt+L';
+    const s = parseSettings(old);
+    expect(s.hotkeys.readScreen).toBe(DEFAULT_SETTINGS.hotkeys.readScreen);
+    expect(s.hotkeys.answerLast).toBe('Alt+L');
+  });
+
   it('reports invalid and duplicate shortcuts', () => {
     const { map, errors } = planHotkeys({
       ...DEFAULT_SETTINGS.hotkeys,
       answerLast: DEFAULT_SETTINGS.hotkeys.toggleOverlay,
       panic: '',
     });
-    expect(map.size).toBe(4);
+    expect(map.size).toBe(5);
     expect(errors.answerLast).toMatch(/Same keys/);
     expect(errors.panic).toMatch(/not a valid/);
     expect(errors.toggleOverlay).toBeUndefined();
@@ -273,7 +248,6 @@ describe('demo mode', () => {
     vi.useFakeTimers();
     useSession.getState().reset();
     useSession.getState().setStealth(null);
-    useFiles.setState({ files: [] });
   });
   afterEach(() => {
     stopDemo();
@@ -287,12 +261,10 @@ describe('demo mode', () => {
     vi.advanceTimersByTime(5000);
     expect(useSession.getState().status).toBe('idle');
     expect(useSession.getState().stealth).toBeNull();
-    expect(useFiles.getState().files).toEqual([]);
   });
 
-  it('stopDemo undoes status, stealth, cards and demo files but keeps real files', () => {
+  it('stopDemo undoes status, stealth and cards', () => {
     runDemo();
-    useFiles.getState().upsertFile({ id: 9, path: 'C:/real.pdf', name: 'real.pdf', hash: 'r', size: 1, kind: 'pdf', indexedAt: 0, chunkCount: 1 });
     vi.advanceTimersByTime(12000);
     expect(useSession.getState().status).toBe('listening');
     expect(useSession.getState().stealth?.protected).toBe(true);
@@ -300,30 +272,5 @@ describe('demo mode', () => {
     expect(useSession.getState().status).toBe('idle');
     expect(useSession.getState().stealth).toBeNull();
     expect(useCards.getState().order).toEqual([]);
-    expect(useFiles.getState().files.map((f) => f.path)).toEqual(['C:/real.pdf']);
-  });
-});
-
-describe('useHistory fail closed', () => {
-  it('returns an empty list in Tauri when no loader is wired', async () => {
-    const g = globalThis as { window?: unknown };
-    g.window = { __TAURI_INTERNALS__: {} };
-    useHistory.getState().setLoader(null);
-    await useHistory.getState().load();
-    expect(useHistory.getState().entries).toEqual([]);
-    delete g.window;
-    await useHistory.getState().load();
-    expect(useHistory.getState().entries.length).toBeGreaterThan(0);
-  });
-});
-
-describe('useHistory late wiring', () => {
-  it('reloads when a loader is installed after the first load', async () => {
-    useHistory.setState({ loaded: false, entries: [] });
-    useHistory.getState().setLoader(async () => []);
-    await useHistory.getState().load();
-    expect(useHistory.getState().entries).toEqual([]);
-    useHistory.getState().setLoader(async () => [{ id: 'x', title: 'Real', startedAt: 1, endedAt: 2, summary: null }]);
-    await vi.waitFor(() => expect(useHistory.getState().entries.map((e) => e.id)).toEqual(['x']));
   });
 });

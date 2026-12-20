@@ -47,6 +47,12 @@ export interface StealthStatus {
   supported: boolean;
 }
 
+/** Text on the monitor under the mouse pointer. The picture itself never leaves Rust (X8). */
+export interface ScreenText {
+  text: string;
+  lineCount: number;
+}
+
 export type SecretProvider = 'deepgram' | 'groq' | 'google' | 'anthropic' | 'openai';
 
 /** Command names as registered in lib.rs */
@@ -57,6 +63,7 @@ export const Commands = {
   windowSetClickThrough: 'window_set_click_through',
   windowSetFocusable: 'window_set_focusable',
   stealthStatus: 'stealth_status',
+  screenReadText: 'screen_read_text',
   secretSet: 'secret_set',
   secretGet: 'secret_get',
   secretDelete: 'secret_delete',

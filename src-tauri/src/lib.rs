@@ -1,6 +1,7 @@
 //! GhostPilot native layer: plugins, commands, window setup. Everything else lives in TypeScript.
 
 mod audio;
+mod screen;
 mod secrets;
 mod system;
 mod window;
@@ -14,8 +15,6 @@ use std::sync::Arc;
 
 use audio::{AudioDevices, AudioFrame, AudioMode, AudioState, StartArgs, TauriSink};
 use window::StealthStatus;
-
-const DB_URL: &str = "sqlite:ghostpilot.db";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +76,12 @@ fn stealth_status(app: AppHandle) -> StealthStatus {
     window::status(&app)
 }
 
+/// Text on the monitor under the mouse pointer. The picture itself never leaves Rust.
+#[tauri::command]
+async fn screen_read_text(app: AppHandle) -> Result<screen::ScreenText, String> {
+    screen::read_text(app).await
+}
+
 #[tauri::command]
 async fn secret_set(provider: String, value: String) -> Result<(), String> {
     secrets::set(&provider, &value)
@@ -132,15 +137,6 @@ async fn secret_delete(provider: String) -> Result<(), String> {
     secrets::delete(&provider)
 }
 
-fn migrations() -> Vec<tauri_plugin_sql::Migration> {
-    vec![tauri_plugin_sql::Migration {
-        version: 1,
-        description: "init",
-        sql: include_str!("../migrations/0001_init.sql"),
-        kind: tauri_plugin_sql::MigrationKind::Up,
-    }]
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Updater is not registered yet: it needs a signing pubkey and endpoints in tauri.conf.json (M5).
@@ -148,14 +144,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = window::show_overlay(app);
         }))
-        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_fs::init())
-        // Must come after fs: restores the fs scope (files the user picked) across restarts.
-        .plugin(tauri_plugin_persisted_scope::init())
-        .plugin(tauri_plugin_dialog::init())
         .manage(AudioState::default())
         .setup(|app| {
             for win in app.webview_windows().values().map(|w| w.as_ref().window()) {
@@ -167,7 +158,7 @@ pub fn run() {
             window::emit_status(app.handle());
             Ok(())
         })
-        // Re-apply to every page load: covers settings/history windows created at runtime from TypeScript.
+        // Re-apply to every page load: covers the settings window, created at runtime from TypeScript.
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 let win = webview.window();
@@ -186,6 +177,7 @@ pub fn run() {
             window_set_click_through,
             window_set_focusable,
             stealth_status,
+            screen_read_text,
             secret_set,
             secret_get,
             secret_delete,

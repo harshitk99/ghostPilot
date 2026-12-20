@@ -1,8 +1,7 @@
 // Shared fakes for the session integration test (tests/engine/session.test.ts).
 // One mutable `env` object the vi.mock factories read, reset by the test before each case.
 import { vi } from 'vitest';
-import type Database from 'better-sqlite3';
-import type { SqlExecutor, SttStream, SttStreamEvents, SttOptions, StreamTextRequest } from '@/engine/contracts';
+import type { SttStream, SttStreamEvents, SttOptions, StreamTextRequest } from '@/engine/contracts';
 import type { AudioFrame, AudioStartArgs } from '@/shared/native';
 import { TypedEmitter } from '@/engine/emitter';
 
@@ -38,11 +37,10 @@ export class FakeSttStream extends TypedEmitter<SttStreamEvents> implements SttS
 
 /* ---------------- LLM ---------------- */
 
-export const FEEDBACK = { verdict: 'improve', youSaid: 'next Friday', issue: 'It is this Friday.', better: 'Say this Friday.', source: null } as const;
-export const SUMMARY = { keyPoints: ['Q3 report deadline discussed'], decisions: [], todos: [], followUps: [] };
+export const FEEDBACK = { verdict: 'improve', youSaid: 'next Friday', issue: 'It is this Friday.', better: 'Say this Friday.' } as const;
 
 export function makeFakeRouter(tokens: string[], ctl: { failStreams: number } = { failStreams: 0 }) {
-  const calls = { streamText: [] as StreamTextRequest[], generateObject: [] as string[], objectPrompts: [] as string[], clearKeyCache: 0 };
+  const calls = { streamText: [] as StreamTextRequest[], objectPrompts: [] as string[], clearKeyCache: 0 };
   const router = {
     calls,
     async streamText(req: StreamTextRequest) {
@@ -62,16 +60,11 @@ export function makeFakeRouter(tokens: string[], ctl: { failStreams: number } = 
       return { textStream: gen(), provider: 'groq' as const, model: 'fake-live', firstTokenMs: Promise.resolve(1) };
     },
     async generateObject(req: StreamTextRequest & { schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } } }) {
-      calls.generateObject.push(req.tier ?? '');
       calls.objectPrompts.push(`${req.system ?? ''}\n${req.prompt ?? ''}`);
       // match by shape: vi.resetModules() gives the code under test its own schema instances
       const fb = req.schema.safeParse({ ...FEEDBACK });
-      const object = fb.success ? fb.data : req.schema.safeParse({ ...SUMMARY }).data;
-      if (object === undefined) throw new Error('fake router: unknown schema');
-      return { object, provider: 'groq' as const, model: 'fake', ms: 5 };
-    },
-    async yesNo() {
-      return true;
+      if (!fb.success) throw new Error('fake router: unknown schema');
+      return { object: fb.data, provider: 'groq' as const, model: 'fake', ms: 5 };
     },
     async warmUp() {},
     clearKeyCache() {
@@ -84,8 +77,6 @@ export function makeFakeRouter(tokens: string[], ctl: { failStreams: number } = 
 /* ---------------- shared env read by the vi.mock factories ---------------- */
 
 export interface Env {
-  raw: Database.Database | null;
-  db: SqlExecutor | null;
   streams: FakeSttStream[];
   onFrame: ((f: AudioFrame) => void) | null;
   audioStartArgs: AudioStartArgs[];
@@ -97,12 +88,13 @@ export interface Env {
   tokens: string[];
   /** the next N streamText calls reject */
   failStreams: number;
+  /** one call per screen hotkey press; the test decides when and what it reads */
+  readScreen: () => Promise<{ text: string; lineCount: number }>;
+  screenReads: number;
 }
 
 export function freshEnv(): Env {
   return {
-    raw: null,
-    db: null,
     streams: [],
     onFrame: null,
     audioStartArgs: [],
@@ -113,6 +105,8 @@ export function freshEnv(): Env {
     routers: [],
     tokens: ['The deadline ', 'is this ', 'Friday.'],
     failStreams: 0,
+    readScreen: async () => ({ text: '', lineCount: 0 }),
+    screenReads: 0,
   };
 }
 

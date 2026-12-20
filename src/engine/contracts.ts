@@ -1,16 +1,12 @@
 // Interfaces between engine modules. Each builder implements its side against these,
 // and session.ts (root coordinator) wires concrete implementations together.
 // Rule: engine modules never import @tauri-apps/* directly except through injected deps
-// (fetch, db executor, native wrappers) so every module is unit-testable in Node.
+// (fetch, native wrappers) so every module is unit-testable in Node.
 
 import type {
   Feedback,
-  IndexedFile,
-  KnowledgeChunk,
   QaPair,
   Question,
-  SessionSummary,
-  SourceRef,
   Speaker,
   SttSegment,
   Turn,
@@ -58,6 +54,8 @@ export interface TurnManagerEvents extends Record<string, unknown> {
    *  `text` = the open turn's text so far. Used to start question detection + speculative answers early (X1). */
   endpoint: { speaker: Speaker; text: string; atMs: number };
   turnClosed: Turn;
+  /** a segment that passed echo suppression (interim and final) */
+  heard: SttSegment;
   /** a B turn closed within 60 s of an A question -> feedback */
   qaPair: QaPair;
 }
@@ -74,15 +72,25 @@ export interface TurnManager extends Emitter<TurnManagerEvents> {
   reset(): void;
 }
 
-export type QuestionDecision = { isQuestion: true; via: 'rule' | 'llm' | 'timeout' } | { isQuestion: false; via: 'rule' | 'llm' };
-
 export interface QuestionDetector {
-  /** rules only, synchronous: true | false | 'unsure' */
+  /** instant rules: true | false | 'unsure' (the answer model decides, see Question.maybe) */
   classify(text: string): boolean | 'unsure';
-  /** rules, then fast LLM yes/no with 300 ms timeout when unsure */
-  detect(text: string, signal?: AbortSignal): Promise<QuestionDecision>;
-  /** speculative-start heuristic on partial text */
-  looksLikeQuestion(partial: string): boolean;
+}
+
+export interface QuestionWindowEvents extends Record<string, unknown> {
+  /** text of the open window so far: start thinking. `pause`: A went silent */
+  draft: { text: string; pause: boolean; continues: boolean; cut: boolean };
+  /** the window ended; later speech may be a different question */
+  close: {
+    text: string;
+    endMs: number;
+    /** A went on from the previous window without a real break */
+    continues: boolean;
+    /** the previous window ended in the middle of a sentence */
+    cut: boolean;
+    /** this window ended in the middle of a sentence; the rest comes in the next one */
+    unfinished: boolean;
+  };
 }
 
 /* ---------- LLM (engine-copilot) ---------- */
@@ -91,8 +99,10 @@ export interface StreamTextRequest {
   prompt: string;
   maxOutputTokens?: number;
   signal?: AbortSignal;
-  /** default 'live' */
-  tier?: 'live' | 'summary';
+  /** wait at least this long for the first token (code answers think longer) */
+  minFirstTokenTimeoutMs?: number;
+  /** multi-step problem: let the model reason more before it answers */
+  think?: boolean;
 }
 
 export interface LlmStreamResult {
@@ -107,8 +117,6 @@ export interface LlmRouter {
   streamText(req: StreamTextRequest): Promise<LlmStreamResult>;
   /** structured output validated against a zod schema */
   generateObject<T>(req: StreamTextRequest & { schema: import('zod').ZodType<T> }): Promise<{ object: T; provider: ProviderId; model: string; ms: number }>;
-  /** one-word yes/no classification for the question detector */
-  yesNo(prompt: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean | null>;
   /** open TLS connections early */
   warmUp(): Promise<void>;
 }
@@ -116,7 +124,6 @@ export interface LlmRouter {
 export interface LlmRouterOptions {
   live: ModelRef;
   fallback: ModelRef;
-  summary: ModelRef;
   firstTokenTimeoutMs: number;
   getKey: (provider: ProviderId) => Promise<string | null>;
   /** plugin-http fetch in the app, global fetch in tests */
@@ -124,37 +131,15 @@ export interface LlmRouterOptions {
   log?: (msg: string, data?: Record<string, unknown>) => void;
 }
 
-/* ---------- Knowledge + DB (engine-knowledge) ---------- */
-export interface KnowledgeService {
-  search(question: string, limit?: number): Promise<KnowledgeChunk[]>;
-  indexFile(path: string): Promise<IndexedFile>;
-  removeFile(fileId: number): Promise<void>;
-  listFiles(): Promise<IndexedFile[]>;
-}
-
-/** Minimal SQL executor so the DB layer can run on plugin-sql (app) or better-sqlite/sql.js (tests). */
-export interface SqlExecutor {
-  execute(sql: string, params?: unknown[]): Promise<{ rowsAffected: number; lastInsertId?: number }>;
-  select<T>(sql: string, params?: unknown[]): Promise<T[]>;
-}
-
-export interface Repo {
-  createSession(id: string, startedAt: number): Promise<void>;
-  endSession(id: string, endedAt: number, summary: SessionSummary | null): Promise<void>;
-  saveTurn(t: Turn): Promise<void>;
-  saveQuestion(q: Question): Promise<void>;
-  saveAnswer(a: { questionId: string; text: string; sources: SourceRef[]; provider: string; model: string; firstTokenMs: number | null; totalMs: number | null }): Promise<void>;
-  saveFeedback(f: { questionId: string; replyTurnId: string; feedback: Feedback }): Promise<void>;
-  listSessions(limit?: number): Promise<{ id: string; startedAt: number; endedAt: number | null; title: string | null; summary: SessionSummary | null }[]>;
-  sessionDetail(id: string): Promise<{ turns: Turn[]; questions: Question[]; feedback: (Feedback & { questionId: string })[] }>;
-  deleteAll(): Promise<void>;
-}
-
 /* ---------- Copilot (engine-copilot) ---------- */
 export interface CopilotEvents extends Record<string, unknown> {
   answerStart: { question: Question; speculative: boolean };
+  /** a speculative question got its final text */
+  questionUpdated: { questionId: string; text: string };
+  /** exactly what is sent to the model (for the in-memory Activity panel; never log it) */
+  prompt: { questionId: string; system: string; prompt: string };
   answerToken: { questionId: string; text: string };
-  answerDone: { questionId: string; text: string; sources: SourceRef[]; timings: import('@/shared/types').AnswerTimings };
+  answerDone: { questionId: string; text: string; timings: import('@/shared/types').AnswerTimings };
   answerError: { questionId: string; message: string };
   answerCancelled: { questionId: string };
   feedback: { pair: QaPair; feedback: Feedback };
@@ -165,9 +150,10 @@ export interface Copilot extends Emitter<CopilotEvents> {
   /** answer flow §5.1; queues, drops questions older than 30 s, one answer per question */
   answer(q: Question): void;
   /** speculative start on partial text; returns a handle to confirm or cancel when the turn closes */
-  speculate(sessionId: string, partial: string): { confirm(finalText: string): boolean; cancel(): void } | null;
+  speculate(sessionId: string, partial: string, opts?: Pick<Question, 'maybe' | 'long' | 'replaces'>): { confirm(finalText: string): boolean; cancel(): void } | null;
   /** feedback flow §5.2 */
   feedback(pair: QaPair): Promise<Feedback | null>;
-  summary(turns: Turn[], pairs: { pair: QaPair; feedback: Feedback | null }[]): Promise<SessionSummary>;
+  /** hide an answer that a fuller question replaces, and forget it */
+  dismiss(questionId: string): void;
   cancelAll(): void;
 }

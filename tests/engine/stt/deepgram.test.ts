@@ -58,6 +58,8 @@ describe('buildDeepgramUrl', () => {
       utterance_end_ms: '1000',
       vad_events: 'true',
     });
+    const hinglish = new URL(buildDeepgramUrl({ model: 'nova-3', language: 'multi', endpointingMs: 300, utteranceEndMs: 1000 }));
+    expect(hinglish.searchParams.getAll('language_hint')).toEqual(['en', 'hi']);
     expect(new URL(buildDeepgramUrl({ model: 'm', language: 'multi', endpointingMs: 300, utteranceEndMs: 1500 })).searchParams.get('utterance_end_ms')).toBe('1500');
   });
 
