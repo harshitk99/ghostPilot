@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, AudioLines, Keyboard, KeyRound, Lock, MessageSquareText, ShieldCheck } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -16,41 +17,47 @@ import { useHotkeyErrorsSync } from '@/lib/hotkeys';
 const TABS = [
   { id: 'keys', label: 'API keys', icon: KeyRound, Comp: ApiKeysTab },
   { id: 'audio', label: 'Audio', icon: AudioLines, Comp: AudioTab },
-  { id: 'answers', label: 'Answers & feedback', icon: MessageSquareText, Comp: AnswersTab },
+  { id: 'answers', label: 'Answers', icon: MessageSquareText, Comp: AnswersTab },
   { id: 'hotkeys', label: 'Hotkeys', icon: Keyboard, Comp: HotkeysTab },
   { id: 'privacy', label: 'Privacy', icon: Lock, Comp: PrivacyTab },
-  { id: 'stealth', label: 'Stealth self-test', icon: ShieldCheck, Comp: StealthTab },
+  { id: 'stealth', label: 'Overlay & sharing', icon: ShieldCheck, Comp: StealthTab },
 ] as const;
 
 export function SettingsView() {
   const tauri = useIsTauri();
+  const [tab, setTab] = useState<string>('keys');
   const loaded = useSettings((s) => s.loaded);
   useSettingsSync();
   useHotkeyErrorsSync();
 
   return (
-    <main className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
-      <header className="flex items-center gap-3 border-b border-white/[0.08] px-6 py-4">
-        {!tauri && (
-          <Link href="/" className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-zinc-100" aria-label="Back to overlay">
-            <ArrowLeft className="size-4" />
-          </Link>
-        )}
-        <h1 className="text-[15px] font-semibold tracking-tight">Settings</h1>
-        {!loaded && <span className="text-[12px] text-zinc-500">Loading</span>}
-      </header>
-      <Tabs defaultValue="keys" orientation="vertical" className="flex-1 gap-6 px-6 py-5">
-        <TabsList className="h-fit w-48 flex-col items-stretch bg-transparent p-0">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <TabsTrigger key={id} value={id} className="justify-start">
-              <Icon />
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {TABS.map(({ id, Comp }) => (
-          <TabsContent key={id} value={id} className="max-w-2xl">
-            <Comp />
+    <main className="h-screen bg-panel text-label">
+      <Tabs value={tab} onValueChange={setTab} orientation="vertical" className="h-full gap-0">
+        <div className="flex w-52 shrink-0 flex-col gap-3 border-r border-separator bg-sidebar p-3">
+          <div className="flex h-7 items-center gap-1 px-2.5">
+            {!tauri && (
+              <Link href="/" className="-ml-1.5 rounded-md p-1.5 text-label-2 hover:bg-fill hover:text-label" aria-label="Back to overlay">
+                <ArrowLeft className="size-4" />
+              </Link>
+            )}
+            <span className="text-[13px] font-semibold">Settings</span>
+            {!loaded && <span className="ml-auto text-[12px] text-label-3">Loading</span>}
+          </div>
+          <TabsList className="flex-col items-stretch bg-transparent p-0">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <TabsTrigger key={id} value={id} className="justify-start">
+                <Icon />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        {TABS.map(({ id, label, Comp }) => (
+          <TabsContent key={id} value={id} className="overflow-y-auto px-7 pb-8 pt-5">
+            <div className="mx-auto flex max-w-2xl flex-col gap-5">
+              <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.01em]">{label}</h1>
+              <Comp />
+            </div>
           </TabsContent>
         ))}
       </Tabs>

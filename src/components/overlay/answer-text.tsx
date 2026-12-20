@@ -16,14 +16,14 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   };
   return (
     <div className="my-1.5 overflow-hidden rounded-md border border-white/10 bg-black/40">
-      <div className="flex items-center justify-between px-2 py-1 text-[10px] text-zinc-500">
+      <div className="flex items-center justify-between px-2 py-1 text-[10px] text-label-3">
         <span>{lang || 'code'}</span>
-        <button type="button" onClick={() => void copy()} className="flex items-center gap-1 hover:text-zinc-200">
+        <button type="button" onClick={() => void copy()} className="flex items-center gap-1 hover:text-label">
           {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="overflow-x-auto px-2 pb-2 font-mono text-[12px] leading-[1.45] text-zinc-100">{code}</pre>
+      <pre className="overflow-x-auto px-2 pb-2 font-mono text-[12px] leading-[1.45] text-label">{code}</pre>
     </div>
   );
 }

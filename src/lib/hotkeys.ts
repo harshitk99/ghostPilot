@@ -15,7 +15,7 @@ export type HotkeyAction = keyof Hotkeys;
 export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   toggleOverlay: 'Show / hide overlay',
   typeQuestion: 'Type a question',
-  answerLast: 'Answer the last thing A said',
+  answerLast: 'Answer the last thing they said',
   pauseListening: 'Pause / resume listening',
   toggleClickThrough: 'Toggle click-through',
   panic: 'Panic: hide everything and stop audio',
@@ -32,6 +32,14 @@ export function formatHotkey(accel: string): string {
     .map((p) => (/^(CommandOrControl|CmdOrCtrl|CmdOrControl|Control)$/i.test(p) ? 'Ctrl' : p))
     .join('+');
 }
+
+/** Typed "Ctrl+Shift+H" -> the stored form "CommandOrControl+Shift+H". */
+export const parseHotkey = (typed: string): string =>
+  typed
+    .split('+')
+    .map((p) => p.trim())
+    .map((p) => (/^(ctrl|control)$/i.test(p) ? 'CommandOrControl' : p))
+    .join('+');
 
 /** Basic accelerator check: modifiers + one key, no empty parts. */
 export function isValidAccelerator(accel: string): boolean {

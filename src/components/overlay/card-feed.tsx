@@ -30,21 +30,32 @@ export function CardFeed() {
   const latestSuggestionId = items.find((i) => i.suggestion)?.id;
 
   if (items.length === 0) {
+    const shortcuts = [
+      ['Type a question', hotkeys.typeQuestion],
+      ['Answer the last thing they said', hotkeys.answerLast],
+      ['Answer what is on my screen', hotkeys.readScreen],
+    ] as const;
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center">
-        <p className="text-[13px] text-zinc-300">
-          {status === 'listening' ? 'Suggestions appear when someone asks a question.' : 'Start a session to get live help.'}
+      <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
+        <p className="text-center text-[15px] font-medium text-label">
+          {status === 'listening' ? 'Answers appear when someone asks a question' : 'Press Start when your call begins'}
         </p>
-        <p className="text-[11.5px] text-zinc-500">
-          {formatHotkey(hotkeys.typeQuestion)} to type a question · {formatHotkey(hotkeys.answerLast)} to answer the last
-          thing said · {formatHotkey(hotkeys.readScreen)} to answer what is on your screen
-        </p>
+        <dl className="flex w-full max-w-[300px] flex-col gap-2 text-[12px]">
+          {shortcuts.map(([label, keys]) => (
+            <div key={label} className="flex items-center justify-between gap-3">
+              <dt className="text-label-2">{label}</dt>
+              <dd>
+                <kbd className="rounded-md bg-fill px-1.5 py-0.5 font-sans text-[11px] text-label-2">{formatHotkey(keys)}</kbd>
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-2 px-3 py-2">
+    <div className="flex flex-col gap-2 px-3 py-3">
       {items.map((i) => (
         <div key={i.id} className="flex flex-col gap-1.5">
           {i.suggestion && <SuggestionCard card={i.suggestion} latest={i.id === latestSuggestionId} />}

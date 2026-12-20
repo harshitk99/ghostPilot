@@ -101,7 +101,7 @@ function KeyRow({
           disabled={disabled || busy}
           onChange={(e) => setValue(e.target.value)}
         />
-        <Button type="submit" size="sm" variant="primary" disabled={disabled || busy || !value.trim()}>
+        <Button type="submit" size="sm" variant={value.trim() ? 'primary' : 'outline'} disabled={disabled || busy || !value.trim()}>
           {busy ? <Loader2 className="animate-spin" /> : null}
           Save
         </Button>
@@ -143,7 +143,6 @@ export function ApiKeysTab() {
     <div className="flex flex-col gap-4">
       {!tauri && <DesktopOnlyNote />}
       <Section
-        title="API keys"
         description="Stored in Windows Credential Manager, never in settings files. Keys are never shown again after saving."
       >
         {PROVIDERS.map((p) => (

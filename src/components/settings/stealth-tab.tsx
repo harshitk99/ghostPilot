@@ -41,7 +41,7 @@ export function StealthTab() {
     <div className="flex flex-col gap-6">
       {!tauri && <DesktopOnlyNote />}
       <Section
-        title="Stealth self-test"
+        title="Screen share check"
         description="Checks that GhostPilot windows are excluded from screen capture. Always confirm with a real test share before an important call."
       >
         <div className="flex items-center gap-3 px-3.5 py-3">
@@ -52,23 +52,23 @@ export function StealthTab() {
               <ShieldAlert className="size-6 text-red-400" />
             )
           ) : (
-            <ShieldAlert className="size-6 text-zinc-600" />
+            <ShieldAlert className="size-6 text-label-3" />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-medium text-zinc-100">
+            <p className="text-[13px] font-medium text-label">
               {!status ? 'Not tested' : ok ? 'Hidden from screen share' : 'Visible in screen share'}
             </p>
             {error && <p className="text-[11.5px] text-red-300">{error}</p>}
           </div>
           <Button size="sm" variant="outline" disabled={!tauri || busy} onClick={() => void run()}>
             {busy && <Loader2 className="animate-spin" />}
-            Run test
+            Check again
           </Button>
         </div>
         {status && (
           <>
             <Row label="Windows build" hint="Capture exclusion needs build 19041 (Windows 10 2004) or newer.">
-              <span className="font-mono text-[12px] text-zinc-200">{status.windowsBuild}</span>
+              <span className="font-mono text-[12px] text-label">{status.windowsBuild}</span>
               <Badge variant={status.supported ? 'good' : 'wrong'}>{status.supported ? 'Supported' : 'Too old'}</Badge>
             </Row>
             <Row label="Window protection" hint="Display affinity reported by Windows for this window.">
@@ -133,9 +133,9 @@ function OpacitySlider({ value, onCommit }: { value: number; onCommit: (v: numbe
         }}
         onPointerUp={(e) => commit(Number(e.currentTarget.value))}
         onKeyUp={(e) => commit(Number(e.currentTarget.value))}
-        className="w-40 accent-sky-400"
+        className="w-40 accent-accent"
       />
-      <span className="w-10 text-right text-[12px] tabular-nums text-zinc-300">{Math.round(shown * 100)}%</span>
+      <span className="w-10 text-right text-[12px] tabular-nums text-label-2">{Math.round(shown * 100)}%</span>
     </>
   );
 }

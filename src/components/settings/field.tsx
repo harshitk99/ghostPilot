@@ -5,14 +5,14 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
-export function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+export function Section({ title, description, children }: { title?: string; description?: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="text-[14px] font-semibold text-zinc-50">{title}</h2>
-        {description && <p className="mt-0.5 text-[12px] leading-snug text-zinc-400">{description}</p>}
+      <div className="flex flex-col gap-0.5">
+        {title && <h2 className="text-[13px] font-semibold text-label">{title}</h2>}
+        {description && <p className="text-[12.5px] leading-snug text-label-2">{description}</p>}
       </div>
-      <div className="flex flex-col divide-y divide-white/[0.06] rounded-lg border border-white/10 bg-white/[0.03]">
+      <div className="flex flex-col divide-y divide-separator rounded-[10px] bg-cell">
         {children}
       </div>
     </section>
@@ -36,7 +36,7 @@ export function Row({
     <div className={cn('flex items-center gap-4 px-3.5 py-3', className)}>
       <div className="min-w-0 flex-1">
         <Label htmlFor={htmlFor}>{label}</Label>
-        {hint && <p className="mt-1 text-[11.5px] leading-snug text-zinc-500">{hint}</p>}
+        {hint && <p className="mt-0.5 text-[12px] leading-snug text-label-3">{hint}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>

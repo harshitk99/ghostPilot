@@ -5,7 +5,7 @@ export function Card({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card"
-      className={cn('rounded-lg border border-white/10 bg-white/[0.04] text-zinc-100', className)}
+      className={cn('rounded-lg border border-white/10 bg-white/[0.04] text-label', className)}
       {...props}
     />
   );
@@ -20,7 +20,7 @@ export function CardTitle({ className, ...props }: React.ComponentProps<'div'>) 
 }
 
 export function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('text-[12px] text-zinc-400', className)} {...props} />;
+  return <div className={cn('text-[12px] text-label-2', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.ComponentProps<'div'>) {

@@ -54,7 +54,7 @@ function TypeQuestionField({ api }: { api: SessionApi }) {
   };
 
   return (
-    <div className="border-t border-white/[0.08] px-3 py-2">
+    <div className="border-t border-separator px-3 py-2">
       <div className="relative">
         <Input
           ref={ref}
@@ -86,9 +86,9 @@ function TypeQuestionField({ api }: { api: SessionApi }) {
             }
           }}
         />
-        <CornerDownLeft className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
+        <CornerDownLeft className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-label-3" />
       </div>
-      <p className="mt-1 text-[10.5px] text-zinc-500">Enter to ask, Esc to close</p>
+      <p className="mt-1 text-[10.5px] text-label-3">Enter to ask, Esc to close</p>
     </div>
   );
 }

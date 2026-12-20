@@ -4,16 +4,16 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:shrink-0',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[12.5px] font-medium transition-[color,background-color,scale] duration-150 active:scale-[0.96] active:duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-zinc-100 text-zinc-900 hover:bg-white',
-        primary: 'bg-sky-500 text-white hover:bg-sky-400',
-        destructive: 'bg-red-500/90 text-white hover:bg-red-500',
-        outline: 'border border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10',
-        ghost: 'text-zinc-300 hover:bg-white/10 hover:text-zinc-50',
-        link: 'text-sky-300 underline-offset-2 hover:underline',
+        default: 'bg-label text-black hover:bg-white',
+        primary: 'bg-accent-fill text-white hover:brightness-110 active:brightness-95',
+        destructive: 'bg-red-700 text-white hover:bg-red-600',
+        outline: 'bg-fill text-label hover:bg-fill-strong',
+        ghost: 'text-label-2 hover:bg-fill hover:text-label active:bg-fill-strong',
+        link: 'text-accent-text underline-offset-2 hover:underline',
       },
       size: {
         default: 'h-8 px-3',

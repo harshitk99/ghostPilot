@@ -3,27 +3,16 @@ import { useSession } from '@/stores/session';
 import { cn } from '@/lib/utils';
 import type { Speaker } from '@/shared/types';
 
-const SPEAKER_STYLE: Record<Speaker, { tag: string; label: string }> = {
-  A: { tag: 'bg-sky-500/20 text-sky-300', label: 'A: them' },
-  B: { tag: 'bg-violet-500/20 text-violet-300', label: 'B: you' },
-};
+const SPEAKER: Record<Speaker, string> = { A: 'Them', B: 'You' };
 
 function Line({ speaker, text, partial }: { speaker: Speaker; text: string; partial?: boolean }) {
   return (
     <div className="flex items-start gap-2">
-      <span
-        title={SPEAKER_STYLE[speaker].label}
-        className={cn(
-          'mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold',
-          SPEAKER_STYLE[speaker].tag,
-        )}
-      >
-        {speaker}
-      </span>
+      <span className="w-8 shrink-0 text-[12px] leading-[1.4] text-label-3">{SPEAKER[speaker]}</span>
       <p
         className={cn(
-          'line-clamp-2 min-w-0 text-[12px] leading-[1.35]',
-          partial ? 'italic text-zinc-500' : 'text-zinc-300',
+          'line-clamp-2 min-w-0 text-[12px] leading-[1.4]',
+          partial ? 'text-label-3' : 'text-label-2',
         )}
       >
         {text}
@@ -41,9 +30,9 @@ export function TranscriptTicker({ lines = 3 }: { lines?: number }) {
   const empty = recent.length === 0 && !partial.A && !partial.B;
 
   return (
-    <section aria-label="Live transcript" className="flex min-h-[68px] flex-col justify-end gap-1 px-3 py-2">
+    <section aria-label="Live transcript" className="flex min-h-[64px] flex-col justify-end gap-1 px-3.5 py-2">
       {empty ? (
-        <p className="text-[12px] text-zinc-500">
+        <p className="text-[12px] text-label-3">
           {status === 'listening' ? 'Listening for speech' : 'Transcript appears here when you start.'}
         </p>
       ) : (
